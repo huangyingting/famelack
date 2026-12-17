@@ -1,0 +1,321 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import Globe from "./globe";
+import Icon from "./icon";
+import Player from "./player";
+import { CATEGORIES, FALLBACK_COUNTRIES, LANGUAGES, MODES, categoryKey, flag, getLocalTime, getMode, getRoute, matchesChannel, matchesCountry, normalizeChannel, normalizeCountries } from "@/lib/catalog";
+import type { Channel, Country, Mode } from "@/lib/catalog";
+
+type View = "countries" | "country" | "category" | "favorites";
+type Section = "about" | "faq" | "privacy" | "feedback";
+type Favorite = { mode: Mode; channel: Channel };
+
+const sectionContent: Record<Section, { title: string; description: string; items?: [string, string][] }> = {
+  about: { title: "About Famelack", description: "A little window into the world. Explore live television, radio, and webcams from wherever you are, without an account or subscription.", items: [["Discover the world", "Choose a country on the globe or browse the lists to find something new. Switch between TV, radio, and webcams whenever you like."], ["Made for exploring", "The directory links to publicly available streams. Availability can change, and some providers limit where their content can be watched."]] },
+  faq: { title: "Frequently Asked Questions", description: "Everything you might want to know before you start exploring.", items: [["Is it free?", "Yes. No signup, subscription, or account is required."], ["Why won’t a stream play?", "A broadcaster may be offline, geographically restricted, or no longer serving that link. Try another stream if one is available."], ["Where are my favorites saved?", "Favorites stay in this browser on your device. They are not sent to a server."], ["Can I share something I find?", "Yes. Use Share in the player to copy a link to the channel."]] },
+  privacy: { title: "Privacy", description: "Your exploration should stay yours. This app does not require an account and does not use advertising trackers.", items: [["Local favorites", "Saved favorites are stored only in your browser and can be removed at any time."], ["External streams", "When you play a channel, your browser connects directly to its provider. Those services may have their own privacy policies."]] },
+  feedback: { title: "Feedback", description: "Have an idea or found something that is not working? We would love to hear what could make exploring better.", items: [["Share your ideas", "You can use the Share action from a player to send a link to someone, or contact the original stream provider if a feed is unavailable."]] },
+};
+
+function readFavorites(): Favorite[] {
+  try {
+    const value = localStorage.getItem("famelack-favorites");
+    if (!value) return [];
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is Favorite => item && typeof item === "object" && ["tv","radio","webcam"].includes(item.mode) && item.channel && typeof item.channel.id === "string" && typeof item.channel.name === "string" && Array.isArray(item.channel.streams) && Array.isArray(item.channel.youtube) && Array.isArray(item.channel.languages));
+  } catch { return []; }
+}
+
+async function loadCatalog(mode: Mode, country?: string, category?: string): Promise<unknown> {
+  const params = new URLSearchParams({ mode });
+  if (country) params.set("country", country);
+  if (category) params.set("category", category);
+  const response = await fetch(`/api/catalog?${params}`);
+  if (!response.ok) throw new Error(response.status === 404 ? "Nothing is available here right now." : "Couldn’t load the directory. Please try again.");
+  return response.json();
+}
+
+function randomIndex(length: number): number {
+  const value = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(value);
+  return value[0] % length;
+}
+
+export default function Explorer() {
+  const pathname = usePathname();
+  const router = useRouter();
+  const mode = getMode(pathname.split("/").filter(Boolean)[0]);
+  const modeInfo = MODES.find((item) => item.id === mode)!;
+  const [drawer, setDrawer] = useState(false);
+  const [modeMenu, setModeMenu] = useState(false);
+  const [view, setView] = useState<View>("countries");
+  const [countries, setCountries] = useState<Country[]>(FALLBACK_COUNTRIES);
+  const [country, setCountry] = useState<Country | null>(null);
+  const [category, setCategory] = useState("");
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [selected, setSelected] = useState<Channel | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [language, setLanguage] = useState("");
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const [languageQuery, setLanguageQuery] = useState("");
+  const [scope, setScope] = useState("list");
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [favorites, setFavorites] = useState<Favorite[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [section, setSection] = useState<Section | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  const [clock, setClock] = useState("");
+  const [toast, setToast] = useState("");
+  const [allChannels, setAllChannels] = useState<Channel[]>([]);
+  const [allLoading, setAllLoading] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const deepChannel = useRef<string | null>(null);
+
+  useEffect(() => {
+    const update = () => setClock(getLocalTime("UTC"));
+    const initial = setTimeout(() => { setFavorites(readFavorites()); update(); }, 0);
+    const timer = setInterval(update, 30000);
+    const sync = (event: StorageEvent) => { if (event.key === "famelack-favorites") setFavorites(readFavorites()); };
+    window.addEventListener("storage", sync);
+    return () => { clearTimeout(initial); clearInterval(timer); window.removeEventListener("storage", sync); };
+  }, []);
+
+  useEffect(() => {
+    const parts = pathname.split("/").filter(Boolean);
+    const first = parts[0];
+    deepChannel.current = new URLSearchParams(window.location.search).get("channel");
+    queueMicrotask(() => {
+      if (first === "about" || first === "faq" || first === "privacy" || first === "feedback") {
+        setSection(first === "privacy" ? "privacy" : first);
+      } else {
+        setSection(null);
+      }
+      if (parts[1] === "country" || parts[1] === "countries") {
+        const match = FALLBACK_COUNTRIES.find((item) => item.code.toLowerCase() === parts[2]?.toLowerCase());
+        if (match) { setCountry(match); setView("country"); setExpanded(true); }
+      } else if (parts[1] === "category" || parts[1] === "categories") {
+        if (parts[2]) { setCategory(parts[2]); setView("category"); setExpanded(true); }
+      }
+    });
+  }, [pathname]);
+
+  useEffect(() => {
+    let active = true;
+    loadCatalog(mode).then((data) => {
+      if (!active) return;
+      const next = normalizeCountries(data);
+      if (next.length) setCountries(next);
+    }).catch(() => { if (active) setError("Couldn’t load the full directory. Showing available countries."); });
+    return () => { active = false; };
+  }, [mode, refresh]);
+
+  useEffect(() => {
+    if (view !== "country" && view !== "category") return;
+    let active = true;
+    queueMicrotask(() => { if (active) { setLoading(true); setError(""); setChannels([]); } });
+    const categoryValue = category === "all" || category === "all-channels" || category === "all-stations" || category === "all-webcams" ? "all" : category;
+    loadCatalog(mode, view === "country" ? country?.code : undefined, view === "category" ? categoryValue : undefined)
+      .then((data) => {
+        if (!Array.isArray(data)) throw new Error("This directory could not be read.");
+          if (active) {
+            const next = data.map((entry) => normalizeChannel(entry, country?.code ?? "")).filter((entry): entry is Channel => !!entry);
+            setChannels(next);
+            if (deepChannel.current) {
+              const found = next.find((item) => item.id === deepChannel.current);
+              if (found) { setSelected(found); deepChannel.current = null; }
+            }
+          }
+      })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "Couldn’t load the directory."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [view, country, category, mode, refresh]);
+
+  useEffect(() => {
+    if (scope !== "all" || !searchOpen || allChannels.length) return;
+    let active = true;
+    queueMicrotask(() => { if (active) setAllLoading(true); });
+    loadCatalog(mode, undefined, "all").then((data) => {
+      if (active && Array.isArray(data)) setAllChannels(data.map((entry) => normalizeChannel(entry)).filter((entry): entry is Channel => !!entry));
+    }).catch(() => { if (active) setError("Couldn’t search all channels right now."); }).finally(() => { if (active) setAllLoading(false); });
+    return () => { active = false; };
+  }, [scope, searchOpen, mode, allChannels.length]);
+
+  useEffect(() => {
+    if (searchOpen) inputRef.current?.focus();
+  }, [searchOpen]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(""), 2600);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    if (!drawer && !modeMenu && !languageOpen && !scopeOpen && !section) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { setDrawer(false); setModeMenu(false); setLanguageOpen(false); setScopeOpen(false); setSection(null); }
+    };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [drawer, modeMenu, languageOpen, scopeOpen, section]);
+
+  const closeSearch = () => { setSearchOpen(false); setQuery(""); setLanguage(""); setScope("list"); setScopeOpen(false); };
+  const selectMode = (next: Mode) => {
+    if (mode !== next) { router.push(getRoute(next)); setView("countries"); setCountry(null); setCategory(""); setSelected(null); setAllChannels([]); setError(""); }
+    setModeMenu(false); setDrawer(false); closeSearch();
+  };
+  const selectCountry = (value: Country) => {
+    setCountry(value); setView("country"); setCategory(""); setError(""); setQuery(""); setExpanded(true); setDrawer(false);
+  };
+  useEffect(() => {
+    if (view !== "country" || !country) return;
+    const current = pathname.split("/").filter(Boolean);
+    if (current[0] && !["tv","radio","webcams","webcam"].includes(current[0])) return;
+    window.history.replaceState(null, "", `${getRoute(mode)}/countries/${country.code.toLowerCase()}${window.location.search}`);
+  }, [country, view, mode, pathname]);
+  const selectCategory = (value: string) => {
+    setCategory(categoryKey(value)); setView("category"); setCountry(null); setDrawer(false); setQuery(""); setExpanded(true);
+    window.history.replaceState(null, "", `${getRoute(mode)}/categories/${categoryKey(value)}`);
+  };
+  const showFavorites = () => { setView("favorites"); setCountry(null); setCategory(""); setDrawer(false); setExpanded(true); setQuery(""); };
+  const goBack = () => { setView("countries"); setCountry(null); setCategory(""); setSelected(null); setError(""); closeSearch(); window.history.replaceState(null, "", getRoute(mode)); };
+  const openSection = (value: Section) => { setSection(value); setDrawer(false); };
+  const saveFavorite = (channel: Channel) => {
+    const exists = favorites.some((item) => item.mode === mode && item.channel.id === channel.id);
+    const next = exists ? favorites.filter((item) => !(item.mode === mode && item.channel.id === channel.id)) : [...favorites, { mode, channel }];
+    setFavorites(next);
+    try { localStorage.setItem("famelack-favorites", JSON.stringify(next)); setToast(exists ? "Removed from favorites" : "Added to favorites"); }
+    catch { setToast("Couldn’t save favorites in this browser."); }
+  };
+  const moveFavorite = (channel: Channel, direction: number) => {
+    const current = favorites.filter((entry) => entry.mode === mode);
+    const index = current.findIndex((entry) => entry.channel.id === channel.id);
+    if (index < 0 || index + direction < 0 || index + direction >= current.length) return;
+    const first = favorites.indexOf(current[index]);
+    const second = favorites.indexOf(current[index + direction]);
+    const next = [...favorites];
+    [next[first], next[second]] = [next[second], next[first]];
+    setFavorites(next);
+    try { localStorage.setItem("famelack-favorites", JSON.stringify(next)); }
+    catch { setToast("Couldn’t save favorites in this browser."); }
+  };
+  const isFavorite = (channel: Channel) => favorites.some((item) => item.mode === mode && item.channel.id === channel.id);
+  const share = async (channel: Channel) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("channel", channel.id);
+    try { await navigator.clipboard.writeText(url.toString()); setToast("Link copied to clipboard"); }
+    catch { setToast("Couldn’t copy the link."); }
+  };
+  const chooseChannel = (channel: Channel) => {
+    setSelected(channel); setExpanded(true);
+    const url = new URL(window.location.href);
+    url.searchParams.set("channel", channel.id);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  };
+  const closePlayer = () => {
+    setSelected(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("channel");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  };
+  const random = () => {
+    if (!channels.length && !countries.length) return;
+    if (channels.length) chooseChannel(channels[randomIndex(channels.length)]);
+    else {
+      const options = countries.filter((item) => ["US", "GB", "CA", "AU", "FR", "DE", "JP", "BR", "IN"].includes(item.code));
+      const pool = options.length ? options : countries;
+      const target = pool[randomIndex(pool.length)];
+      selectCountry(target);
+      setToast(`Finding a random ${modeInfo.singular.toLowerCase()}…`);
+      loadCatalog(mode, target.code).then((data) => {
+        if (Array.isArray(data)) {
+          const valid = data.map((entry) => normalizeChannel(entry)).filter((entry): entry is Channel => !!entry);
+          if (valid.length) chooseChannel(valid[randomIndex(valid.length)]);
+        }
+      }).catch(() => setToast("Couldn’t find a random stream right now."));
+    }
+    setDrawer(false);
+  };
+  const favoriteChannels = favorites.filter((entry) => entry.mode === mode).map((entry) => entry.channel);
+  const shownCountries = countries.filter((item) => matchesCountry(item, query));
+  const listChannels = view === "favorites" ? favoriteChannels : scope === "all" && searchOpen ? allChannels : channels;
+  const shownChannels = listChannels.filter((item) => matchesChannel(item, query, language));
+  const inCountries = view === "countries" && !(scope === "all" && searchOpen);
+  const title = view === "country" ? country?.name ?? "" : view === "category" ? CATEGORIES[mode].find((item) => categoryKey(item) === category) ?? category : view === "favorites" ? "Favorites" : "Select a Country";
+  const time = country?.timeZone ? getLocalTime(country.timeZone) : clock;
+  const count = inCountries ? `${shownCountries.length} countries` : `${shownChannels.length} ${modeInfo.plural.toLowerCase()}`;
+  const categoryList = CATEGORIES[mode];
+
+  return (
+    <div className={`explorer ${drawer ? "drawer-open" : ""} ${searchOpen ? "search-open" : ""} ${expanded ? "sheet-expanded" : ""}`}>
+      <header className="global-header">
+        <div className="brand-group">
+          <button className="burger-button icon-button" onClick={() => setDrawer(!drawer)} aria-label="Menu" aria-expanded={drawer}><Icon name="menu" size={28} /></button>
+          <button className="logo" onClick={() => { goBack(); setDrawer(false); router.push("/"); }} aria-label="Back to Homepage">famelack</button>
+        </div>
+        <div className="header-actions">
+          <div className="mode-picker">
+            <button className="header-button mode-button" onClick={() => setModeMenu(!modeMenu)} title={`Mode: ${modeInfo.label}`} aria-label={`Mode: ${modeInfo.label}`} aria-expanded={modeMenu}>
+              <Icon name={mode} size={24} /><Icon name="chevronDown" size={15} className="mode-chevron" />
+            </button>
+            {modeMenu && <div className="mode-menu"><span className="menu-heading">Select mode</span>{MODES.map((item) => <button key={item.id} className={mode === item.id ? "selected" : ""} onClick={() => selectMode(item.id)}><Icon name={item.id} size={22} /><span>{item.label}</span>{mode === item.id && <span className="menu-check">✓</span>}</button>)}</div>}
+          </div>
+          <button className="header-button random-button" title={`Random ${modeInfo.singular}`} aria-label={`Random ${modeInfo.singular}`} onClick={random}><Icon name="shuffle" size={25} /></button>
+          <button className="header-button search-button" title="Search" aria-label="Search" onClick={() => { setSearchOpen(!searchOpen); setExpanded(true); }}><Icon name="search" size={25} /></button>
+        </div>
+        {searchOpen && <div className="search-wrapper"><button className="icon-button" aria-label="Go back from search" onClick={closeSearch}><Icon name="chevronLeft" size={25} /></button><input ref={inputRef} value={query} onChange={(event) => setQuery(event.target.value)} aria-label={inCountries ? "Search countries" : `Search ${modeInfo.plural.toLowerCase()}`} placeholder={inCountries ? "Search Countries" : `Search ${modeInfo.plural}`} /><button className="icon-button clear-search" onClick={() => query ? setQuery("") : closeSearch()} aria-label={query ? "Clear search" : "Close search"}><Icon name="close" size={20} /></button></div>}
+      </header>
+
+      <main className="main">
+        <div className="main-content"><div className="globe-area"><div className="stars" aria-hidden="true" /><Globe countries={countries} selected={country?.code} onSelect={selectCountry} /></div></div>
+        <aside className="sidebar" aria-label="Directory">
+          <div className="sidebar-header">
+            <button className="mobile-handle" aria-label={expanded ? "Collapse directory" : "Expand directory"} onClick={() => setExpanded(!expanded)}><span /></button>
+            <div className="sidebar-title">
+              {view !== "countries" && <button className="back-button" onClick={goBack} aria-label="Return to country list"><Icon name="chevronLeft" size={27} /></button>}
+              <div><strong>{title}</strong>{view === "country" && country?.capital && <small>{country.capital}</small>}{view === "favorites" && <small>{favoriteChannels.length} saved</small>}</div>
+              {view === "favorites" ? <button className="edit-button" onClick={() => setEditing(!editing)}>{editing ? "Done" : "Edit"}</button> : <time>{time}</time>}
+            </div>
+          </div>
+
+          {searchOpen && <div className="search-panel"><div className="search-options">
+            <div className="scope-control"><span>Search in</span><button onClick={() => setScopeOpen(!scopeOpen)} aria-expanded={scopeOpen}>{scope === "all" ? `All ${modeInfo.plural}` : view === "country" || view === "category" ? modeInfo.plural : "Countries"}<Icon name="chevronDown" size={16} /></button>
+              {scopeOpen && <div className="scope-menu"><button onClick={() => { setScope("list"); setScopeOpen(false); }}>Current list</button><button onClick={() => { setScope("all"); setScopeOpen(false); }}>All {modeInfo.plural}</button></div>}
+            </div>
+            <button className="language-button" onClick={() => setLanguageOpen(true)}><Icon name="globe" size={18} />{language ? LANGUAGES[language] ?? language : "Language"}</button>
+          </div><div className="search-count">{count}</div></div>}
+
+          {selected && <Player key={`${mode}-${selected.id}`} channel={selected} mode={mode} favorite={isFavorite(selected)} onFavorite={() => saveFavorite(selected)} onShare={() => void share(selected)} onClose={closePlayer} />}
+
+          <div className="sidebar-scroll">
+            {(loading || allLoading) && <div className="list-status"><span className="spinner" /><span>Loading {modeInfo.plural.toLowerCase()}…</span></div>}
+            {!loading && !allLoading && error && <div className="list-status error"><span>{error}</span><button onClick={() => setRefresh((value) => value + 1)}>Try again</button></div>}
+            {inCountries && shownCountries.map((item) => <button key={item.code} className={`directory-row country-row ${country?.code === item.code ? "active" : ""}`} onClick={() => selectCountry(item)}><span className="flag">{flag(item.code)}</span><span>{item.name}</span></button>)}
+            {!inCountries && shownChannels.map((channel) => <div className={`directory-row channel-row ${selected?.id === channel.id ? "playing" : ""}`} key={channel.id}><button className="channel-select" onClick={() => chooseChannel(channel)}><span className="channel-icon"><Icon name={selected?.id === channel.id ? "play" : mode === "radio" ? "radio" : mode === "webcam" ? "webcam" : "tv"} size={19} /></span><span>{channel.name}</span></button>{channel.geoBlocked && <Icon name="lock" size={16} className="lock-icon" />}{view === "favorites" && editing && <><button className="row-move move-up" title="Move up" onClick={() => moveFavorite(channel, -1)}><Icon name="chevronLeft" size={18} /></button><button className="row-move move-down" title="Move down" onClick={() => moveFavorite(channel, 1)}><Icon name="chevronLeft" size={18} /></button></>}<button className={`row-star ${isFavorite(channel) ? "is-favorite" : ""}`} title={isFavorite(channel) ? "Remove from Favorites" : "Add to Favorites"} onClick={() => saveFavorite(channel)}><Icon name="star" size={19} fill={isFavorite(channel)} /></button></div>)}
+            {!loading && !allLoading && !error && ((inCountries && !shownCountries.length) || (!inCountries && !shownChannels.length)) && <div className="list-status empty"><Icon name={view === "favorites" ? "star" : "search"} size={28} /><strong>{view === "favorites" ? "No favorites yet" : "No results found"}</strong><span>{view === "favorites" ? "Save channels or stations to find them here." : "Try a different search or choose another country."}</span>{view === "favorites" && <button onClick={goBack}>Explore the world</button>}</div>}
+          </div>
+        </aside>
+      </main>
+
+      {drawer && <button className="drawer-overlay" aria-label="Close menu" onClick={() => setDrawer(false)} />}
+      <nav className="navigation-drawer" aria-label="Main navigation" aria-hidden={!drawer}>
+        <div className="drawer-top"><button onClick={() => openSection("about")}><Icon name="info" /><span>About</span></button><button onClick={showFavorites}><Icon name="star" /><span>Favorites</span></button><button onClick={random}><Icon name="shuffle" /><span>Random {modeInfo.singular}</span></button></div>
+        <div className="drawer-categories"><p>Explore</p>{categoryList.map((item) => <button key={item} className={category === categoryKey(item) ? "active" : ""} onClick={() => selectCategory(item)}><Icon name={item.includes("News") ? "globe" : item === "Music" ? "audio" : item === "Sports" ? "tv" : "chevronRight"} size={19} /><span>{item}</span></button>)}</div>
+        <div className="drawer-bottom"><button onClick={() => openSection("faq")}><Icon name="help" /><span>FAQ</span></button><button onClick={() => openSection("privacy")}><Icon name="lock" /><span>Privacy Policy</span></button><button onClick={() => openSection("feedback")}><Icon name="heart" /><span>Feedback</span></button></div>
+      </nav>
+
+      {section && <div className="section-overlay"><div className="section-content"><button className="section-close" onClick={() => setSection(null)} aria-label="Close section"><Icon name="close" size={29} /></button><div><h1>{sectionContent[section].title}</h1><p>{sectionContent[section].description}</p>{sectionContent[section].items?.map(([title, description]) => <article key={title}><h2>{title}</h2><p>{description}</p></article>)}</div></div></div>}
+
+      {languageOpen && <div className="dialog-backdrop" onClick={() => setLanguageOpen(false)}><div className="language-dialog" onClick={(event) => event.stopPropagation()}><header><strong>Languages</strong><button onClick={() => setLanguageOpen(false)} aria-label="Close languages"><Icon name="close" size={22} /></button></header><input placeholder="Find a language" aria-label="Find a language" value={languageQuery} onChange={(event) => setLanguageQuery(event.target.value)} /><div>{Object.entries(LANGUAGES).filter(([, name]) => name.toLowerCase().includes(languageQuery.toLowerCase())).sort((a,b) => a[1].localeCompare(b[1])).map(([code,name]) => <button key={code} className={language === code ? "active" : ""} onClick={() => setLanguage(code)}>{name}{language === code && <span>✓</span>}</button>)}</div><footer><button onClick={() => { setLanguage(""); setLanguageQuery(""); }}>Clear selection</button><button onClick={() => setLanguageOpen(false)}>Done</button></footer></div></div>}
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  );
+}
