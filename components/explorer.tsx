@@ -255,7 +255,7 @@ export default function Explorer() {
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
   };
   const closePlayer = () => {
-    setSelected(null);
+    setSelected(null); setExpanded(false);
     const url = new URL(window.location.href);
     url.searchParams.delete("channel");
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
@@ -284,6 +284,9 @@ export default function Explorer() {
   const listChannels = view === "favorites" ? favoriteChannels : scope === "all" && searchOpen ? allChannels : channels;
   const shownChannels = listChannels.filter((item) => matchesChannel(item, query, language));
   const inCountries = view === "countries" && !(scope === "all" && searchOpen);
+  const playerIndex = selected ? shownChannels.findIndex((item) => item.id === selected.id) : -1;
+  const previousChannel = playerIndex > 0 ? shownChannels[playerIndex - 1] : undefined;
+  const nextChannel = playerIndex >= 0 && playerIndex + 1 < shownChannels.length ? shownChannels[playerIndex + 1] : undefined;
   const title = view === "country" ? country?.name ?? "" : view === "category" ? category === "all" ? CATEGORIES[mode][0] : CATEGORIES[mode].find((item) => categoryKey(item) === category) ?? category : view === "favorites" ? "Favorites" : "Select a Country";
   const time = country?.timeZone ? getLocalTime(country.timeZone) : clock;
   const count = inCountries ? `${query ? `${shownCountries.length} of ` : ""}${countries.length} countries` : `${query ? `${shownChannels.length} of ` : ""}${listChannels.length} ${modeInfo.plural.toLowerCase()}`;
@@ -316,16 +319,25 @@ export default function Explorer() {
 
       <main className="main">
         <div className="main-content">
-          <div className="globe-area">
-            <div className="stars" aria-hidden="true" />
-            <div className="globe-orbit orbit-outer" aria-hidden="true" /><div className="globe-orbit orbit-inner" aria-hidden="true" />
-            <span className="globe-coordinate coordinate-north" aria-hidden="true">N / 00</span><span className="globe-coordinate coordinate-south" aria-hidden="true">S / 00</span>
-            <Globe countries={countries} selected={country?.code} onSelect={selectCountry} />
+          <div className="explore-scene" aria-hidden={!!selected} inert={!!selected}>
+            <div className="globe-area">
+              <div className="stars" aria-hidden="true" />
+              <div className="globe-orbit orbit-outer" aria-hidden="true" /><div className="globe-orbit orbit-inner" aria-hidden="true" />
+              <span className="globe-coordinate coordinate-north" aria-hidden="true">N / 00</span><span className="globe-coordinate coordinate-south" aria-hidden="true">S / 00</span>
+              <Globe countries={countries} selected={country?.code} onSelect={selectCountry} />
+            </div>
+            <div className="stage-intro"><div className="eyebrow"><span /> THE WORLD IS ON AIR <span className="eyebrow-line" /></div><h1>{mode === "radio" ? <>Good things<br />travel <em>far.</em></> : mode === "webcam" ? <>See it<br />for <em>yourself.</em></> : <>Somewhere,<br />something is <em>live.</em></>}</h1><p>{modeDescription} Pick a place and see what’s happening.</p></div>
+            <div className="stage-index" aria-hidden="true"><span>01</span><i /> LIVE EXPLORER</div>
+            <div className="stage-footer"><div className="stage-instructions"><span><Icon name="globe" size={18} /></span><div><strong>Go a little further.</strong><small>Drag to explore · Scroll to zoom</small></div></div><div className="stage-location"><span><i /> {country ? country.name : "THE WHOLE WORLD"}</span><small>{coordinates}</small></div></div>
           </div>
-          <div className="stage-intro"><div className="eyebrow"><span /> THE WORLD IS ON AIR <span className="eyebrow-line" /></div><h1>{mode === "radio" ? <>Good things<br />travel <em>far.</em></> : mode === "webcam" ? <>See it<br />for <em>yourself.</em></> : <>Somewhere,<br />something is <em>live.</em></>}</h1><p>{modeDescription} Pick a place and see what’s happening.</p></div>
-          <div className="stage-index" aria-hidden="true"><span>01</span><i /> LIVE EXPLORER</div>
-          <div className="stage-footer"><div className="stage-instructions"><span><Icon name="globe" size={18} /></span><div><strong>Go a little further.</strong><small>Drag to explore · Scroll to zoom</small></div></div><div className="stage-location"><span><i /> {country ? country.name : "THE WHOLE WORLD"}</span><small>{coordinates}</small></div></div>
-          {selected && <Player key={`${mode}-${selected.id}`} channel={selected} mode={mode} countryName={countryName(selected.country, countries)} favorite={isFavorite(selected)} onFavorite={() => saveFavorite(selected)} onShare={() => void share(selected)} onClose={closePlayer} />}
+          {selected && <section className="watch-workspace" aria-label="Now watching">
+            <div className="watch-topbar"><button onClick={closePlayer} title="Close player" aria-label="Explore globe"><Icon name="chevronLeft" size={19} /><span>Explore globe</span></button><div><span>{modeInfo.label}</span><i />{selected.country ? <span>{countryName(selected.country, countries) ?? selected.country}</span> : <span>Worldwide</span>}</div></div>
+            <div className="watch-body">
+              <div className="watch-context"><div><span>NOW {mode === "radio" ? "LISTENING" : "WATCHING"}</span><h1>{selected.name}</h1></div><div><span className="watch-live"><i /> LIVE {modeInfo.singular.toUpperCase()}</span>{selected.languages.length > 0 && <small>{selected.languages.map((code) => languages[code] ?? code.toUpperCase()).join(" / ")}</small>}</div></div>
+              <Player key={`${mode}-${selected.id}`} channel={selected} mode={mode} countryName={countryName(selected.country, countries)} favorite={isFavorite(selected)} onFavorite={() => saveFavorite(selected)} onShare={() => void share(selected)} onClose={closePlayer} />
+              <div className="watch-footer"><p>Broadcasts are provided by their original broadcasters.<br /><span>Availability can change.</span></p><div className="watch-navigation"><button disabled={!previousChannel} onClick={() => previousChannel && chooseChannel(previousChannel)} aria-label="Previous channel"><Icon name="chevronLeft" size={18} /><span>Previous</span></button><button disabled={!nextChannel} onClick={() => nextChannel && chooseChannel(nextChannel)} aria-label="Next channel"><span>Next</span><Icon name="chevronRight" size={18} /></button></div></div>
+            </div>
+          </section>}
         </div>
         <aside className="sidebar" aria-label="Directory">
           <div className="sidebar-header">

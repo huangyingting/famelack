@@ -83,13 +83,25 @@ try {
 
   await page.getByRole("button", { name: "Example TV ENG" }).click();
   await page.getByTitle("Close player").waitFor();
-  assert.equal(await page.locator(".main-content .player").isVisible(), true);
+  assert.equal(await page.locator(".watch-workspace .player").isVisible(), true);
   assert.equal(await page.locator(".sidebar .player").count(), 0);
+  assert.equal(await page.locator("canvas").isVisible(), false);
+  assert.ok(await page.locator(".watch-workspace").evaluate((element) => {
+    const player = element.querySelector(".player").getBoundingClientRect();
+    const topbar = element.querySelector(".watch-topbar").getBoundingClientRect();
+    const sidebar = document.querySelector(".sidebar").getBoundingClientRect();
+    return player.top > topbar.bottom && sidebar.left > player.right;
+  }));
   assert.deepEqual(await page.evaluate(() => ({ scroll: scrollY, main: document.querySelector(".main").scrollTop, header: document.querySelector(".global-header").getBoundingClientRect().top })), { scroll: 0, main: 0, header: 0 });
   await screenshot(page, "player");
   await page.locator(".player-actions").getByRole("button", { name: "Add to Favorites" }).click();
   await page.getByRole("status").getByText("Added to favorites").waitFor();
+  await page.getByRole("button", { name: "Next channel" }).click();
+  await page.getByRole("heading", { name: "Second TV" }).waitFor();
+  await page.getByRole("button", { name: "Previous channel" }).click();
+  await page.getByRole("heading", { name: "Example TV" }).waitFor();
   await page.getByTitle("Close player").click();
+  assert.equal(await page.locator("canvas").isVisible(), true);
   await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("button", { name: "Favorites", exact: true }).click();
   await page.getByRole("button", { name: "Example TV ENG" }).waitFor();
@@ -105,9 +117,11 @@ try {
   await page.getByRole("button", { name: "Example TV ENG" }).click();
   await page.locator(".radio-dock").waitFor();
   assert.equal(await page.locator(".radio-dock").isVisible(), true);
-  assert.equal(await page.locator(".radio-player .player-screen").isVisible(), false);
+  assert.equal(await page.locator(".radio-player .player-screen").isVisible(), true);
+  assert.equal(await page.locator(".radio-art").isVisible(), true);
   assert.equal(await page.locator(".radio-dock").getByRole("button", { name: "Add to Favorites" }).isVisible(), true);
   assert.equal(await page.locator(".radio-dock").getByRole("button", { name: "Share" }).isVisible(), true);
+  await screenshot(page, "radio");
   await page.getByRole("group", { name: "Explore modes" }).getByRole("button", { name: "Webcam", exact: true }).click();
   await page.waitForURL(`**${route("/webcams/")}`);
   assert.ok(page.url().endsWith(`${route("/webcams/")}`));
@@ -133,6 +147,27 @@ try {
   await mobile.getByRole("button", { name: "Collapse directory" }).click();
   await mobile.waitForFunction(() => Math.round(document.querySelector(".sidebar").getBoundingClientRect().top) === 763);
   assert.equal(await mobile.locator(".sidebar").evaluate((element) => Math.round(element.getBoundingClientRect().top)), 763);
+  await mobile.getByRole("button", { name: "Expand directory" }).click();
+  await mobile.getByRole("button", { name: "United States", exact: true }).click();
+  await mobile.getByRole("button", { name: "Example TV ENG" }).click();
+  await mobile.locator(".watch-workspace").waitFor();
+  assert.equal(await mobile.locator("canvas").isVisible(), false);
+  assert.ok(await mobile.locator(".watch-workspace").evaluate((element) => {
+    const player = element.querySelector(".player").getBoundingClientRect();
+    const sidebar = document.querySelector(".sidebar").getBoundingClientRect();
+    return player.bottom <= sidebar.top && sidebar.left === 0 && sidebar.right === innerWidth;
+  }));
+  assert.equal(await mobile.getByRole("button", { name: "Second TV SPA" }).isVisible(), true);
+  await screenshot(mobile, "mobile-player");
+  await mobile.getByTitle("Close player").click();
+  assert.equal(await mobile.locator("canvas").isVisible(), true);
+  await mobile.setViewportSize({ width: 320, height: 568 });
+  await mobile.getByRole("button", { name: "Example TV ENG" }).click();
+  assert.ok(await mobile.locator(".has-player .main").evaluate((element) => element.scrollHeight > element.clientHeight));
+  await mobile.getByRole("button", { name: "Second TV SPA" }).click();
+  await mobile.getByRole("heading", { name: "Second TV" }).waitFor();
+  await mobile.getByTitle("Close player").click();
+  await mobile.setViewportSize({ width: 390, height: 844 });
   await mobile.getByRole("button", { name: "Mode: TV" }).click();
   await mobile.locator(".mode-menu").getByRole("button", { name: "Radio", exact: true }).click();
   await mobile.waitForURL(`**${route("/radio/")}`);

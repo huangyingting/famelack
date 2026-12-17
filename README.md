@@ -29,7 +29,7 @@ npm run test:browser
 
 - **Direction:** A quiet, editorial signal atlas rather than a generic dashboard: deep petrol (`#091b1d`), sea glass (`#a6ddc8`), parchment (`#f1eee5`), and tangerine (`#ff9b75`). The globe is deliberately subdued so selection and live signals stand out.
 - **Typography:** Outfit Variable is used for the wordmark and display text; Manrope Variable is used for interface copy. Both are self-hosted, so no external font service is required.
-- **Composition:** The globe is a bordered observation stage with coordinate markers and orbital guides. The directory is a separate floating panel; mobile turns it into a bottom sheet. The desktop mode switch becomes a compact picker on mobile.
+- **Composition:** The globe is a bordered observation stage with coordinate markers and orbital guides. Selecting a channel opens a dedicated watch workspace instead of covering the globe; the directory remains alongside it on desktop and below it on mobile. The desktop mode switch becomes a compact picker on mobile.
 - **Interaction:** Tangerine signals live state and primary emphasis; sea glass marks active controls and selected countries. Focus rings, labels, and keyboard operation remain available; movement is reduced when requested by the operating system.
 
 ## GitHub Pages
