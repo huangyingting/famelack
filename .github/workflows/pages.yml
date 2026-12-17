@@ -24,19 +24,18 @@ jobs:
           node-version: 24
           cache: npm
       - uses: actions/configure-pages@v5
-        id: pages
       - run: npm ci
       - run: npm test
       - run: npm run lint
       - name: Build static site
         run: npm run build
         env:
-          NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          NEXT_PUBLIC_BASE_PATH: ""
       - run: npm run typecheck
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
         env:
-          NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          NEXT_PUBLIC_BASE_PATH: ""
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out

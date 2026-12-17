@@ -34,7 +34,7 @@ npm run test:browser
 
 ## GitHub Pages
 
-The `main` branch deploys through `.github/workflows/pages.yml`. In repository Settings → Pages, choose **GitHub Actions** as the source. The workflow configures the project base path automatically and publishes `out/`. For a local build matching a project Pages site, run `NEXT_PUBLIC_BASE_PATH=/famelack npm run build` and then `NEXT_PUBLIC_BASE_PATH=/famelack npm start`. Rebuild whenever the base path changes.
+The `main` branch in [vibewatch/famelack](https://github.com/vibewatch/famelack) deploys through `.github/workflows/pages.yml` to [famelack.genisisiq.com](https://famelack.genisisiq.com). In repository Settings → Pages, choose **GitHub Actions** as the source. The custom domain is stored in `public/CNAME`; builds use the domain root without a project prefix. `npm run build` and `npm start` match production locally. For a separate project Pages preview without a custom domain, set `NEXT_PUBLIC_BASE_PATH=/famelack` when building and running the preview.
 
 ## Static catalog and where the streams come from
 
