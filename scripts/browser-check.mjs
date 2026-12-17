@@ -14,6 +14,28 @@ let browser;
 const screenshot = async (page, name) => {
   if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/${name}.png` });
 };
+const watchFits = async (page, ratio = 16 / 9) => {
+  const dimensions = await page.locator(".watch-workspace").evaluate((element) => {
+    const rect = (selector) => element.querySelector(selector).getBoundingClientRect();
+    const workspace = element.getBoundingClientRect();
+    const body = rect(".watch-body");
+    const topbar = rect(".watch-topbar");
+    const player = rect(".player");
+    const screen = rect(".player-screen");
+    const footer = rect(".watch-footer");
+    const main = document.querySelector(".main");
+    const sidebar = document.querySelector(".sidebar");
+    return { workspaceHeight: element.clientHeight, workspaceScroll: element.scrollHeight, mainHeight: main.clientHeight, mainScroll: main.scrollHeight, mainContentHeight: document.querySelector(".main-content").clientHeight, sidebarHeight: sidebar.clientHeight, directory: getComputedStyle(sidebar).getPropertyValue("--watch-directory"), top: workspace.top, bottom: workspace.bottom, topbarBottom: topbar.bottom, bodyTop: body.top, bodyBottom: body.bottom, playerTop: player.top, playerBottom: player.bottom, footerBottom: footer.bottom, screenWidth: screen.width, screenHeight: screen.height, controls: getComputedStyle(element.querySelector(".player-actions")).display === "none" ? element.querySelector(".radio-dock").getBoundingClientRect() : element.querySelector(".player-actions").getBoundingClientRect() };
+  });
+  assert.equal(dimensions.workspaceScroll, dimensions.workspaceHeight, JSON.stringify(dimensions));
+  assert.equal(dimensions.mainScroll, dimensions.mainHeight, JSON.stringify(dimensions));
+  assert.ok(dimensions.bodyTop >= dimensions.topbarBottom && dimensions.bodyBottom <= dimensions.bottom, JSON.stringify(dimensions));
+  assert.ok(dimensions.playerTop >= dimensions.topbarBottom && dimensions.playerBottom <= dimensions.footerBottom && dimensions.footerBottom <= dimensions.bottom, JSON.stringify(dimensions));
+  assert.ok(dimensions.screenWidth > 100 && dimensions.screenHeight > 65, JSON.stringify(dimensions));
+  assert.ok(Math.abs(dimensions.screenWidth / dimensions.screenHeight - ratio) < .03, JSON.stringify(dimensions));
+  assert.ok(dimensions.controls.bottom <= dimensions.playerBottom, JSON.stringify(dimensions));
+  return dimensions;
+};
 
 const countries = {
   US: { country: "United States", capital: "Washington, D.C.", timeZone: "America/New_York", hasChannels: true, channelCount: 2 },
@@ -94,6 +116,14 @@ try {
   }));
   assert.deepEqual(await page.evaluate(() => ({ scroll: scrollY, main: document.querySelector(".main").scrollTop, header: document.querySelector(".global-header").getBoundingClientRect().top })), { scroll: 0, main: 0, header: 0 });
   await screenshot(page, "player");
+  const largePlayer = await watchFits(page);
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 1024, height: 600 }, { width: 900, height: 500 }, { width: 800, height: 600 }, { width: 1440, height: 450 }, { width: 681, height: 375 }]) {
+    await page.setViewportSize(viewport);
+    const smallerPlayer = await watchFits(page);
+    assert.ok(smallerPlayer.screenHeight < largePlayer.screenHeight);
+    assert.equal(await page.getByRole("button", { name: "Next channel" }).isVisible(), true);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.locator(".player-actions").getByRole("button", { name: "Add to Favorites" }).click();
   await page.getByRole("status").getByText("Added to favorites").waitFor();
   await page.getByRole("button", { name: "Next channel" }).click();
@@ -121,7 +151,11 @@ try {
   assert.equal(await page.locator(".radio-art").isVisible(), true);
   assert.equal(await page.locator(".radio-dock").getByRole("button", { name: "Add to Favorites" }).isVisible(), true);
   assert.equal(await page.locator(".radio-dock").getByRole("button", { name: "Share" }).isVisible(), true);
+  await watchFits(page, 2.6);
   await screenshot(page, "radio");
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await watchFits(page, 2.6);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("group", { name: "Explore modes" }).getByRole("button", { name: "Webcam", exact: true }).click();
   await page.waitForURL(`**${route("/webcams/")}`);
   assert.ok(page.url().endsWith(`${route("/webcams/")}`));
@@ -158,19 +192,33 @@ try {
     return player.bottom <= sidebar.top && sidebar.left === 0 && sidebar.right === innerWidth;
   }));
   assert.equal(await mobile.getByRole("button", { name: "Second TV SPA" }).isVisible(), true);
+  await watchFits(mobile);
   await screenshot(mobile, "mobile-player");
   await mobile.getByTitle("Close player").click();
   assert.equal(await mobile.locator("canvas").isVisible(), true);
   await mobile.setViewportSize({ width: 320, height: 568 });
   await mobile.getByRole("button", { name: "Example TV ENG" }).click();
-  assert.ok(await mobile.locator(".has-player .main").evaluate((element) => element.scrollHeight > element.clientHeight));
+  await watchFits(mobile);
   await mobile.getByRole("button", { name: "Second TV SPA" }).click();
   await mobile.getByRole("heading", { name: "Second TV" }).waitFor();
+  await mobile.setViewportSize({ width: 667, height: 375 });
+  await watchFits(mobile);
+  assert.ok(await mobile.locator(".watch-workspace").evaluate((element) => {
+    const player = element.querySelector(".player").getBoundingClientRect();
+    const sidebar = document.querySelector(".sidebar").getBoundingClientRect();
+    return player.right <= sidebar.left;
+  }));
   await mobile.getByTitle("Close player").click();
   await mobile.setViewportSize({ width: 390, height: 844 });
   await mobile.getByRole("button", { name: "Mode: TV" }).click();
   await mobile.locator(".mode-menu").getByRole("button", { name: "Radio", exact: true }).click();
   await mobile.waitForURL(`**${route("/radio/")}`);
+  await mobile.getByRole("button", { name: "United States", exact: true }).click();
+  await mobile.getByRole("button", { name: "Example TV ENG" }).click();
+  await mobile.locator(".radio-dock").waitFor();
+  await watchFits(mobile, 2.5);
+  await mobile.setViewportSize({ width: 320, height: 568 });
+  await watchFits(mobile, 2.5);
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
 
