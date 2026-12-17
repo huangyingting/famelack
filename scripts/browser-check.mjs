@@ -19,18 +19,24 @@ const watchFits = async (page, ratio = 16 / 9) => {
     const rect = (selector) => element.querySelector(selector).getBoundingClientRect();
     const workspace = element.getBoundingClientRect();
     const body = rect(".watch-body");
-    const topbar = rect(".watch-topbar");
     const player = rect(".player");
+    const header = rect(".player-header");
     const screen = rect(".player-screen");
-    const footer = rect(".watch-footer");
+    const toolbar = rect(".player-toolbar");
+    const navigation = rect(".player-navigation");
     const main = document.querySelector(".main");
     const sidebar = document.querySelector(".sidebar");
-    return { workspaceHeight: element.clientHeight, workspaceScroll: element.scrollHeight, mainHeight: main.clientHeight, mainScroll: main.scrollHeight, mainContentHeight: document.querySelector(".main-content").clientHeight, sidebarHeight: sidebar.clientHeight, directory: getComputedStyle(sidebar).getPropertyValue("--watch-directory"), top: workspace.top, bottom: workspace.bottom, topbarBottom: topbar.bottom, bodyTop: body.top, bodyBottom: body.bottom, playerTop: player.top, playerBottom: player.bottom, footerBottom: footer.bottom, screenWidth: screen.width, screenHeight: screen.height, controls: getComputedStyle(element.querySelector(".player-actions")).display === "none" ? element.querySelector(".radio-dock").getBoundingClientRect() : element.querySelector(".player-actions").getBoundingClientRect() };
+    const style = getComputedStyle(element);
+    const availableWidth = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const availableHeight = element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    return { workspaceHeight: element.clientHeight, workspaceScroll: element.scrollHeight, mainHeight: main.clientHeight, mainScroll: main.scrollHeight, sidebarHeight: sidebar.clientHeight, top: workspace.top, bottom: workspace.bottom, widthGap: availableWidth - player.width, heightGap: availableHeight - player.height, bodyTop: body.top, bodyBottom: body.bottom, playerTop: player.top, playerBottom: player.bottom, headerTop: header.top, headerBottom: header.bottom, screenTop: screen.top, screenBottom: screen.bottom, toolbarTop: toolbar.top, toolbarBottom: toolbar.bottom, navigation: navigation.toJSON(), screenWidth: screen.width, screenHeight: screen.height, controls: (element.querySelector(".radio-dock") ?? element.querySelector(".player-actions")).getBoundingClientRect() };
   });
   assert.equal(dimensions.workspaceScroll, dimensions.workspaceHeight, JSON.stringify(dimensions));
   assert.equal(dimensions.mainScroll, dimensions.mainHeight, JSON.stringify(dimensions));
-  assert.ok(dimensions.bodyTop >= dimensions.topbarBottom && dimensions.bodyBottom <= dimensions.bottom, JSON.stringify(dimensions));
-  assert.ok(dimensions.playerTop >= dimensions.topbarBottom && dimensions.playerBottom <= dimensions.footerBottom && dimensions.footerBottom <= dimensions.bottom, JSON.stringify(dimensions));
+  assert.ok(dimensions.bodyTop >= dimensions.top && dimensions.bodyBottom <= dimensions.bottom, JSON.stringify(dimensions));
+  assert.ok(dimensions.widthGap >= -1 && dimensions.heightGap >= -1 && Math.min(dimensions.widthGap, dimensions.heightGap) <= 2, JSON.stringify(dimensions));
+  assert.ok(dimensions.headerTop >= dimensions.playerTop && dimensions.headerBottom <= dimensions.screenTop + 1 && dimensions.toolbarTop >= dimensions.screenBottom - 1 && dimensions.toolbarBottom <= dimensions.playerBottom, JSON.stringify(dimensions));
+  assert.ok(dimensions.navigation.top >= dimensions.toolbarTop && dimensions.navigation.bottom <= dimensions.toolbarBottom, JSON.stringify(dimensions));
   assert.ok(dimensions.screenWidth > 100 && dimensions.screenHeight > 65, JSON.stringify(dimensions));
   assert.ok(Math.abs(dimensions.screenWidth / dimensions.screenHeight - ratio) < .03, JSON.stringify(dimensions));
   assert.ok(dimensions.controls.bottom <= dimensions.playerBottom, JSON.stringify(dimensions));
@@ -110,17 +116,20 @@ try {
   assert.equal(await page.locator("canvas").isVisible(), false);
   assert.ok(await page.locator(".watch-workspace").evaluate((element) => {
     const player = element.querySelector(".player").getBoundingClientRect();
-    const topbar = element.querySelector(".watch-topbar").getBoundingClientRect();
+    const header = element.querySelector(".player-header").getBoundingClientRect();
     const sidebar = document.querySelector(".sidebar").getBoundingClientRect();
-    return player.top > topbar.bottom && sidebar.left > player.right;
+    return header.top >= player.top && sidebar.left > player.right;
   }));
   assert.deepEqual(await page.evaluate(() => ({ scroll: scrollY, main: document.querySelector(".main").scrollTop, header: document.querySelector(".global-header").getBoundingClientRect().top })), { scroll: 0, main: 0, header: 0 });
   await screenshot(page, "player");
   const largePlayer = await watchFits(page);
+  assert.ok(largePlayer.widthGap <= 2 && largePlayer.screenWidth > 1000);
+  assert.equal(await page.locator(".player-source").isVisible(), true);
   for (const viewport of [{ width: 1280, height: 720 }, { width: 1024, height: 600 }, { width: 900, height: 500 }, { width: 800, height: 600 }, { width: 1440, height: 450 }, { width: 681, height: 375 }]) {
     await page.setViewportSize(viewport);
     const smallerPlayer = await watchFits(page);
     assert.ok(smallerPlayer.screenHeight < largePlayer.screenHeight);
+    if (viewport.width === 1440) assert.ok(smallerPlayer.heightGap <= 2);
     assert.equal(await page.getByRole("button", { name: "Next channel" }).isVisible(), true);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -192,13 +201,13 @@ try {
     return player.bottom <= sidebar.top && sidebar.left === 0 && sidebar.right === innerWidth;
   }));
   assert.equal(await mobile.getByRole("button", { name: "Second TV SPA" }).isVisible(), true);
-  await watchFits(mobile);
+  assert.ok((await watchFits(mobile)).widthGap <= 2);
   await screenshot(mobile, "mobile-player");
   await mobile.getByTitle("Close player").click();
   assert.equal(await mobile.locator("canvas").isVisible(), true);
   await mobile.setViewportSize({ width: 320, height: 568 });
   await mobile.getByRole("button", { name: "Example TV ENG" }).click();
-  await watchFits(mobile);
+  assert.ok((await watchFits(mobile)).widthGap <= 2);
   await mobile.getByRole("button", { name: "Second TV SPA" }).click();
   await mobile.getByRole("heading", { name: "Second TV" }).waitFor();
   await mobile.setViewportSize({ width: 667, height: 375 });
@@ -216,9 +225,9 @@ try {
   await mobile.getByRole("button", { name: "United States", exact: true }).click();
   await mobile.getByRole("button", { name: "Example TV ENG" }).click();
   await mobile.locator(".radio-dock").waitFor();
-  await watchFits(mobile, 2.5);
+  assert.ok((await watchFits(mobile, 2.5)).widthGap <= 2);
   await mobile.setViewportSize({ width: 320, height: 568 });
-  await watchFits(mobile, 2.5);
+  assert.ok((await watchFits(mobile, 2.5)).widthGap <= 2);
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
 
