@@ -196,13 +196,13 @@ export default function Explorer() {
   }, [toast]);
 
   useEffect(() => {
-    if (!drawer && !modeMenu && !languageOpen && !scopeOpen && !section) return;
+    if (!drawer && !modeMenu && !languageOpen && !scopeOpen && !section && !searchOpen) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { setDrawer(false); setModeMenu(false); setLanguageOpen(false); setScopeOpen(false); setSection(null); }
+      if (event.key === "Escape") { setDrawer(false); setModeMenu(false); setLanguageOpen(false); setScopeOpen(false); setSection(null); setSearchOpen(false); setQuery(""); setLanguage(""); setScope("list"); }
     };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
-  }, [drawer, modeMenu, languageOpen, scopeOpen, section]);
+  }, [drawer, modeMenu, languageOpen, scopeOpen, section, searchOpen]);
 
   const closeSearch = () => { setSearchOpen(false); setQuery(""); setLanguage(""); setScope("list"); setScopeOpen(false); };
   const selectMode = (next: Mode) => {
@@ -290,58 +290,80 @@ export default function Explorer() {
   const time = country?.timeZone ? getLocalTime(country.timeZone) : clock;
   const count = inCountries ? `${query ? `${shownCountries.length} of ` : ""}${countries.length} countries` : `${query ? `${shownChannels.length} of ` : ""}${listChannels.length} ${modeInfo.plural.toLowerCase()}`;
   const categoryList = CATEGORIES[mode];
+  const modeDescription = mode === "radio" ? "A little closer to everywhere." : mode === "webcam" ? "Look out into the world." : "The world is on air.";
+  const directoryLabel = view === "favorites" ? "YOUR COLLECTION" : view === "country" ? "COUNTRY DIRECTORY" : view === "category" ? "CURATED DIRECTORY" : "THE DIRECTORY";
+  const coordinates = country?.coordinates ? `${Math.abs(country.coordinates[1]).toFixed(1)}° ${country.coordinates[1] < 0 ? "S" : "N"} / ${Math.abs(country.coordinates[0]).toFixed(1)}° ${country.coordinates[0] < 0 ? "W" : "E"}` : "20.0° N / 0.0° E";
 
   return (
     <div className={`explorer ${drawer ? "drawer-open" : ""} ${searchOpen ? "search-open" : ""} ${expanded ? "sheet-expanded" : ""} ${selected ? "has-player" : ""}`}>
       <header className="global-header">
         <div className="brand-group">
-          <button className="burger-button icon-button" onClick={() => setDrawer(!drawer)} aria-label="Menu" aria-expanded={drawer}><Icon name="menu" size={28} /></button>
-          <button className="logo" onClick={() => { goBack(); setDrawer(false); router.push("/"); }} aria-label="Back to Homepage">famelack</button>
+          <button className="burger-button icon-button" onClick={() => setDrawer(!drawer)} aria-label="Menu" aria-expanded={drawer}><Icon name="menu" size={23} /></button>
+          <button className="logo" onClick={() => { goBack(); setDrawer(false); router.push("/"); }} aria-label="Back to Homepage"><span className="brand-mark" aria-hidden="true"><Icon name="signal" size={22} /></span><span>famelack<span>.</span></span></button>
+          <span className="brand-caption">A LITTLE CLOSER<br />TO EVERYWHERE.</span>
         </div>
         <div className="header-actions">
+          <div className="mode-tabs" role="group" aria-label="Explore modes">{MODES.map((item) => <button key={item.id} className={mode === item.id ? "active" : ""} aria-pressed={mode === item.id} onClick={() => selectMode(item.id)}><Icon name={item.id} size={17} /><span>{item.label}</span></button>)}</div>
           <div className="mode-picker">
             <button className="header-button mode-button" onClick={() => setModeMenu(!modeMenu)} title={`Mode: ${modeInfo.label}`} aria-label={`Mode: ${modeInfo.label}`} aria-expanded={modeMenu}>
-              <Icon name={mode} size={24} /><Icon name="chevronDown" size={15} className="mode-chevron" />
+              <Icon name={mode} size={22} /><span className="mobile-mode-label">{modeInfo.label}</span><Icon name="chevronDown" size={14} className="mode-chevron" />
             </button>
             {modeMenu && <div className="mode-menu"><span className="menu-heading">Select mode</span>{MODES.map((item) => <button key={item.id} className={mode === item.id ? "selected" : ""} onClick={() => selectMode(item.id)}><Icon name={item.id} size={22} /><span>{item.label}</span>{mode === item.id && <span className="menu-check">✓</span>}</button>)}</div>}
           </div>
-          <button className="header-button random-button" title={`Random ${modeInfo.singular}`} aria-label={`Random ${modeInfo.singular}`} onClick={random}><Icon name="shuffle" size={25} /></button>
-          <button className="header-button search-button" title="Search" aria-label="Search" onClick={() => { setSearchOpen(!searchOpen); setExpanded(true); }}><Icon name="search" size={25} /></button>
+          <button className="header-button random-button" title={`Random ${modeInfo.singular}`} aria-label={`Random ${modeInfo.singular}`} onClick={random}><Icon name="shuffle" size={21} /><span>Surprise me</span></button>
+          <button className="header-button search-button" title="Search" aria-label="Search" onClick={() => { setSearchOpen(!searchOpen); setExpanded(true); }}><Icon name="search" size={22} /></button>
         </div>
         {searchOpen && <div className="search-wrapper"><button className="icon-button" aria-label="Go back from search" onClick={closeSearch}><Icon name="chevronLeft" size={25} /></button><input ref={inputRef} value={query} onChange={(event) => setQuery(event.target.value)} aria-label={inCountries ? "Search countries" : `Search ${modeInfo.plural.toLowerCase()}`} placeholder={inCountries ? "Search countries" : `Search ${modeInfo.plural.toLowerCase()}`} /><button className="icon-button clear-search" onClick={() => query ? setQuery("") : closeSearch()} aria-label={query ? "Clear search" : "Close search"}><Icon name="close" size={20} /></button></div>}
       </header>
 
       <main className="main">
-        <div className="main-content"><div className="globe-area"><div className="stars" aria-hidden="true" /><Globe countries={countries} selected={country?.code} onSelect={selectCountry} /></div>{selected && <Player key={`${mode}-${selected.id}`} channel={selected} mode={mode} countryName={countryName(selected.country, countries)} favorite={isFavorite(selected)} onFavorite={() => saveFavorite(selected)} onShare={() => void share(selected)} onClose={closePlayer} />}</div>
+        <div className="main-content">
+          <div className="globe-area">
+            <div className="stars" aria-hidden="true" />
+            <div className="globe-orbit orbit-outer" aria-hidden="true" /><div className="globe-orbit orbit-inner" aria-hidden="true" />
+            <span className="globe-coordinate coordinate-north" aria-hidden="true">N / 00</span><span className="globe-coordinate coordinate-south" aria-hidden="true">S / 00</span>
+            <Globe countries={countries} selected={country?.code} onSelect={selectCountry} />
+          </div>
+          <div className="stage-intro"><div className="eyebrow"><span /> THE WORLD IS ON AIR <span className="eyebrow-line" /></div><h1>{mode === "radio" ? <>Good things<br />travel <em>far.</em></> : mode === "webcam" ? <>See it<br />for <em>yourself.</em></> : <>Somewhere,<br />something is <em>live.</em></>}</h1><p>{modeDescription} Pick a place and see what’s happening.</p></div>
+          <div className="stage-index" aria-hidden="true"><span>01</span><i /> LIVE EXPLORER</div>
+          <div className="stage-footer"><div className="stage-instructions"><span><Icon name="globe" size={18} /></span><div><strong>Go a little further.</strong><small>Drag to explore · Scroll to zoom</small></div></div><div className="stage-location"><span><i /> {country ? country.name : "THE WHOLE WORLD"}</span><small>{coordinates}</small></div></div>
+          {selected && <Player key={`${mode}-${selected.id}`} channel={selected} mode={mode} countryName={countryName(selected.country, countries)} favorite={isFavorite(selected)} onFavorite={() => saveFavorite(selected)} onShare={() => void share(selected)} onClose={closePlayer} />}
+        </div>
         <aside className="sidebar" aria-label="Directory">
           <div className="sidebar-header">
             <button className="mobile-handle" aria-label={expanded ? "Collapse directory" : "Expand directory"} onClick={() => setExpanded(!expanded)}><span /></button>
             <div className="sidebar-title">
               {view !== "countries" && <button className="back-button" onClick={goBack} aria-label="Return to country list"><Icon name="chevronLeft" size={27} /></button>}
-              <div><strong>{title}</strong>{view === "country" && country?.capital && <small>{country.capital}</small>}{view === "favorites" && <small>{favoriteChannels.length} saved</small>}</div>
-              {view === "favorites" ? <button className="edit-button" onClick={() => setEditing(!editing)}>{editing ? "Done" : "Edit"}</button> : <time>{time}</time>}
+              <div><span className="directory-label">{directoryLabel}<i /></span><strong>{title}</strong>{view === "country" && country?.capital && <small>{country.capital}</small>}{view === "favorites" && <small>{favoriteChannels.length} saved</small>}</div>
+              {view === "favorites" ? <button className="edit-button" onClick={() => setEditing(!editing)}>{editing ? "Done" : "Edit"}</button> : <div className="directory-clock"><time>{time}</time><small>{country ? "LOCAL TIME" : "UTC / LIVE"}</small></div>}
             </div>
           </div>
+
+          <div className="directory-tools"><div><button className={view !== "favorites" ? "active" : ""} onClick={goBack}><Icon name="globe" size={16} />Countries</button><button className={view === "favorites" ? "active" : ""} onClick={showFavorites}><Icon name="star" size={16} />Favorites{favoriteChannels.length > 0 && <span>{favoriteChannels.length}</span>}</button></div><button className="directory-search" aria-label="Search directory" title="Search directory" onClick={() => { setSearchOpen(true); setExpanded(true); }}><Icon name="search" size={19} /></button></div>
 
           {searchOpen && <div className="search-panel"><div className="search-options">
             <div className="scope-control"><span>Search in</span><button onClick={() => setScopeOpen(!scopeOpen)} aria-expanded={scopeOpen}>{scope === "all" ? `All ${modeInfo.plural}` : view === "favorites" ? "Favorites" : view === "country" || view === "category" ? modeInfo.plural : "Countries"}<Icon name="chevronDown" size={16} /></button>
               {scopeOpen && <div className="scope-menu"><button onClick={() => { setScope("list"); setScopeOpen(false); }}>Current list</button><button onClick={() => { setScope("all"); setScopeOpen(false); }}>All {modeInfo.plural}</button></div>}
             </div>
             <button className="language-button" onClick={() => setLanguageOpen(true)}><Icon name="globe" size={18} />{language ? languages[language] ?? language : "Language"}</button>
-          </div><div className="search-count">{count}</div></div>}
+          </div></div>}
 
+          <div className="directory-summary"><span>{searchOpen ? (query ? "SEARCH RESULTS" : "FIND YOUR FREQUENCY") : inCountries ? "PICK A PLACE TO TUNE IN" : view === "favorites" ? "SAVED ON THIS DEVICE" : "TUNE IN & EXPLORE"}</span><span>{count}</span></div>
           <div className="sidebar-scroll">
             {(loading || allLoading) && <div className="list-status"><span className="spinner" /><span>Loading {modeInfo.plural.toLowerCase()}…</span></div>}
             {!loading && !allLoading && error && <div className="list-status error"><span>{error}</span><button onClick={() => setRefresh((value) => value + 1)}>Try again</button></div>}
-            {inCountries && shownCountries.map((item) => <button key={item.code} className={`directory-row country-row ${country?.code === item.code ? "active" : ""}`} onClick={() => selectCountry(item)} aria-label={item.name}><span className="flag">{flag(item.code)}</span><span>{item.name}</span></button>)}
+            {inCountries && shownCountries.map((item) => <button key={item.code} className={`directory-row country-row ${country?.code === item.code ? "active" : ""}`} onClick={() => selectCountry(item)} aria-label={item.name}><span className="flag">{flag(item.code)}</span><span>{item.name}</span><Icon name="chevronRight" size={16} className="row-arrow" /></button>)}
             {!inCountries && shownChannels.map((channel) => <div className={`directory-row channel-row ${selected?.id === channel.id ? "playing" : ""}`} key={channel.id}><button className="channel-select" onClick={() => chooseChannel(channel)}><span className="channel-icon">{channel.country ? <span className="flag">{flag(channel.country)}</span> : <Icon name={mode === "radio" ? "radio" : mode === "webcam" ? "webcam" : "tv"} size={19} />}</span><span>{channel.name}</span>{channel.languages[0] && <span className="channel-language">{channel.languages[0].toUpperCase()}</span>}</button>{channel.geoBlocked && <Icon name="lock" size={16} className="lock-icon" />}{view === "favorites" && editing && <><button className="row-move move-up" title="Move up" onClick={() => moveFavorite(channel, -1)}><Icon name="chevronLeft" size={18} /></button><button className="row-move move-down" title="Move down" onClick={() => moveFavorite(channel, 1)}><Icon name="chevronLeft" size={18} /></button></>}<button className={`row-star ${isFavorite(channel) ? "is-favorite" : ""}`} title={isFavorite(channel) ? "Remove from Favorites" : "Add to Favorites"} aria-label={isFavorite(channel) ? "Remove from Favorites" : "Add to Favorites"} onClick={() => saveFavorite(channel)}><Icon name="star" size={19} fill={isFavorite(channel)} /></button></div>)}
             {!loading && !allLoading && !error && ((inCountries && !shownCountries.length) || (!inCountries && !shownChannels.length)) && <div className="list-status empty"><Icon name={view === "favorites" ? "star" : "search"} size={28} /><strong>{view === "favorites" ? "No favorites yet" : "No results found"}</strong><span>{view === "favorites" ? "Save channels or stations to find them here." : "Try a different search or choose another country."}</span>{view === "favorites" && <button onClick={goBack}>Explore the world</button>}</div>}
           </div>
+          <div className="directory-footer"><span><i /> LIVE FROM EVERYWHERE.</span><span>01 — {String(countries.length).padStart(2, "0")}</span></div>
         </aside>
       </main>
 
       {drawer && <button className="drawer-overlay" aria-label="Close menu" onClick={() => setDrawer(false)} />}
       <nav className="navigation-drawer" aria-label="Main navigation" aria-hidden={!drawer}>
+        <div className="drawer-brand"><span><Icon name="signal" size={23} /> FAME<span>LACK.</span></span><button aria-label="Close navigation" onClick={() => setDrawer(false)}><Icon name="close" size={22} /></button></div>
+        <div className="drawer-intro"><span>THE GOOD KIND OF LOST.</span><strong>Find your<br /><em>frequency.</em></strong></div>
         <div className="drawer-top"><button onClick={() => openSection("about")}><Icon name="info" /><span>About</span></button><button onClick={showFavorites}><Icon name="star" /><span>Favorites</span></button><button onClick={random}><Icon name="shuffle" /><span>Random {modeInfo.singular}</span></button></div>
         <div className="drawer-categories"><p>Explore</p>{categoryList.map((item) => <button key={item} className={category === categoryKey(item) ? "active" : ""} onClick={() => selectCategory(item)}><Icon name={item.includes("News") ? "globe" : item === "Music" ? "audio" : item === "Sports" ? "tv" : "chevronRight"} size={19} /><span>{item}</span></button>)}</div>
         <div className="drawer-bottom"><button onClick={() => openSection("faq")}><Icon name="help" /><span>FAQ</span></button><button onClick={() => openSection("privacy")}><Icon name="lock" /><span>Privacy Policy</span></button><button onClick={() => openSection("feedback")}><Icon name="heart" /><span>Feedback</span></button></div>

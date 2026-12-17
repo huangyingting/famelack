@@ -85,6 +85,7 @@ export default function Player({ channel, mode, countryName, favorite, onFavorit
 
   return (
     <div className={`player ${mode === "radio" ? "radio-player" : ""}`}>
+      <div className="player-heading"><div><span><i /> {mode === "radio" ? "ON THE AIR" : "LIVE SIGNAL"}</span><strong>{channel.name}</strong></div><button onClick={onClose} title="Dismiss player" aria-label="Dismiss player"><Icon name="close" size={21} /></button></div>
       <div className="player-screen">
         <video ref={mediaRef} controls={mode !== "radio"} playsInline autoPlay={mode === "radio"} className={youtube || mode === "radio" ? "player-media hidden-media" : "player-media"}
           onPlaying={() => { setPlaying(true); setLoading(false); }}
@@ -102,7 +103,7 @@ export default function Player({ channel, mode, countryName, favorite, onFavorit
         <button onClick={onShare} title="Share"><Icon name="share" size={21} /><span>Share</span></button>
         <button className="player-close" onClick={onClose} title="Close player" aria-label="Close player"><Icon name="close" size={23} /></button>
       </div>
-      {mode === "radio" && <div className="radio-dock"><span className="radio-indicator"><Icon name="audio" size={24} /></span><div><span>{channel.name}</span><small>{error ? "Playback unavailable" : countryName ?? (playing ? "Now playing" : "Select play to listen")}{channel.country && <span className="flag">{flag(channel.country)}</span>}</small></div><button onClick={() => setMuted(!muted)} title={muted ? "Unmute" : "Mute"}><Icon name={muted ? "muted" : "volume"} /></button><input type="range" aria-label="Volume" min="0" max="100" value={volume} onChange={(event) => setVolume(Number(event.target.value))} /><button onClick={toggle} title={playing ? "Pause" : "Play"}><Icon name={playing ? "pause" : "play"} size={25} /></button><button onClick={onClose} title="Close player" aria-label="Close player"><Icon name="close" size={21} /></button></div>}
+      {mode === "radio" && <div className="radio-dock"><span className="radio-indicator"><Icon name="audio" size={24} /></span><div><span>{channel.name}</span><small>{error ? "Playback unavailable" : countryName ?? (playing ? "Now playing" : "Select play to listen")}{channel.country && <span className="flag">{flag(channel.country)}</span>}</small></div><button className={favorite ? "radio-favorite active" : "radio-favorite"} onClick={onFavorite} title={favorite ? "Remove from Favorites" : "Add to Favorites"} aria-label={favorite ? "Remove from Favorites" : "Add to Favorites"}><Icon name="star" size={19} fill={favorite} /></button><button onClick={onShare} title="Share" aria-label="Share"><Icon name="share" size={19} /></button><button onClick={() => setMuted(!muted)} title={muted ? "Unmute" : "Mute"}><Icon name={muted ? "muted" : "volume"} /></button><input type="range" aria-label="Volume" min="0" max="100" value={volume} onChange={(event) => setVolume(Number(event.target.value))} /><button onClick={toggle} title={playing ? "Pause" : "Play"}><Icon name={playing ? "pause" : "play"} size={25} /></button><button onClick={onClose} title="Close player" aria-label="Close player"><Icon name="close" size={21} /></button></div>}
     </div>
   );
 }

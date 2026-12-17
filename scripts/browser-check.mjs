@@ -11,6 +11,9 @@ const origin = `http://127.0.0.1:${port}`;
 const route = (path = "/") => `${prefix}${path}`;
 const server = spawn(process.execPath, ["scripts/preview.mjs"], { env: { ...process.env, PORT: String(port) }, stdio: "ignore" });
 let browser;
+const screenshot = async (page, name) => {
+  if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/${name}.png` });
+};
 
 const countries = {
   US: { country: "United States", capital: "Washington, D.C.", timeZone: "America/New_York", hasChannels: true, channelCount: 2 },
@@ -44,17 +47,30 @@ try {
 
   await page.goto(`${origin}${route()}`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "United States", exact: true }).waitFor();
-  assert.equal(await page.locator(".global-header").evaluate((element) => element.getBoundingClientRect().height), 56);
-  assert.equal(await page.locator(".sidebar").evaluate((element) => element.getBoundingClientRect().width), 336);
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(await page.locator(".global-header").evaluate((element) => element.getBoundingClientRect().height), 76);
+  assert.equal(await page.locator(".sidebar").evaluate((element) => element.getBoundingClientRect().width), 360);
   assert.equal(await page.locator("canvas").isVisible(), true);
+  assert.ok(await page.locator("body").evaluate((element) => getComputedStyle(element).fontFamily.includes("Manrope")));
+  assert.ok(await page.locator("h1").evaluate((element) => getComputedStyle(element).fontFamily.includes("Outfit")));
+  assert.equal(await page.locator("body").evaluate((element) => getComputedStyle(element).backgroundColor), "rgb(9, 27, 29)");
+  assert.equal(await page.getByRole("group", { name: "Explore modes" }).getByRole("button", { name: "TV", exact: true }).getAttribute("aria-pressed"), "true");
+  await screenshot(page, "desktop");
 
   await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("button", { name: "About", exact: true }).waitFor();
   assert.equal(await page.locator(".drawer-overlay").isVisible(), true);
+  await page.waitForTimeout(260);
+  await screenshot(page, "drawer");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await page.getByRole("textbox", { name: "Search countries" }).fill("United");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Search", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("textbox", { name: "Search countries" }).fill("United");
   await page.getByRole("button", { name: "United Kingdom", exact: true }).waitFor();
+  await screenshot(page, "search");
   await page.getByRole("button", { name: "United States", exact: true }).click();
   await page.getByRole("button", { name: "Example TV ENG" }).waitFor();
   assert.ok(page.url().endsWith(`${route("/tv/us/")}`));
@@ -64,6 +80,8 @@ try {
   await page.getByTitle("Close player").waitFor();
   assert.equal(await page.locator(".main-content .player").isVisible(), true);
   assert.equal(await page.locator(".sidebar .player").count(), 0);
+  assert.deepEqual(await page.evaluate(() => ({ scroll: scrollY, main: document.querySelector(".main").scrollTop, header: document.querySelector(".global-header").getBoundingClientRect().top })), { scroll: 0, main: 0, header: 0 });
+  await screenshot(page, "player");
   await page.locator(".player-actions").getByRole("button", { name: "Add to Favorites" }).click();
   await page.getByRole("status").getByText("Added to favorites").waitFor();
   await page.getByTitle("Close player").click();
@@ -74,19 +92,21 @@ try {
   await page.reload({ waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Example TV ENG" }).waitFor();
 
-  await page.getByRole("button", { name: "Mode: TV" }).click();
-  await page.getByRole("button", { name: "Radio", exact: true }).click();
-  await page.getByRole("button", { name: "Mode: Radio" }).waitFor();
+  await page.getByRole("group", { name: "Explore modes" }).getByRole("button", { name: "Radio", exact: true }).click();
+  await page.waitForURL(`**${route("/radio/")}`);
   assert.ok(page.url().endsWith(`${route("/radio/")}`));
+  assert.equal(await page.getByRole("group", { name: "Explore modes" }).getByRole("button", { name: "Radio", exact: true }).getAttribute("aria-pressed"), "true");
   await page.getByRole("button", { name: "United States", exact: true }).click();
   await page.getByRole("button", { name: "Example TV ENG" }).click();
   await page.locator(".radio-dock").waitFor();
   assert.equal(await page.locator(".radio-dock").isVisible(), true);
   assert.equal(await page.locator(".radio-player .player-screen").isVisible(), false);
-  await page.getByRole("button", { name: "Mode: Radio" }).click();
-  await page.getByRole("button", { name: "Webcam", exact: true }).click();
-  await page.getByRole("button", { name: "Mode: Webcam" }).waitFor();
+  assert.equal(await page.locator(".radio-dock").getByRole("button", { name: "Add to Favorites" }).isVisible(), true);
+  assert.equal(await page.locator(".radio-dock").getByRole("button", { name: "Share" }).isVisible(), true);
+  await page.getByRole("group", { name: "Explore modes" }).getByRole("button", { name: "Webcam", exact: true }).click();
+  await page.waitForURL(`**${route("/webcams/")}`);
   assert.ok(page.url().endsWith(`${route("/webcams/")}`));
+  assert.equal(await page.getByRole("group", { name: "Explore modes" }).getByRole("button", { name: "Webcam", exact: true }).getAttribute("aria-pressed"), "true");
 
   await page.goto(`${origin}${route("/tv/us/fixture-one/")}`, { waitUntil: "networkidle" });
   await page.getByTitle("Close player").waitFor();
@@ -95,6 +115,11 @@ try {
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await mobile.route("https://data.famelack.com/**", (requestRoute) => requestRoute.fulfill({ json: requestRoute.request().url().endsWith("countries_metadata.json") ? countries : languages, headers: { "access-control-allow-origin": "*" } }));
   await mobile.goto(`${origin}${route()}`, { waitUntil: "networkidle" });
+  await mobile.evaluate(() => document.fonts.ready);
+  await screenshot(mobile, "mobile");
+  assert.equal(await mobile.locator(".global-header").evaluate((element) => element.getBoundingClientRect().height), 64);
+  assert.equal(await mobile.locator(".mode-tabs").isVisible(), false);
+  assert.equal(await mobile.locator("body").evaluate((element) => element.scrollWidth <= innerWidth), true);
   await mobile.getByRole("button", { name: "Expand directory" }).click();
   await mobile.getByRole("button", { name: "United States", exact: true }).waitFor();
   await mobile.waitForFunction(() => { const top = document.querySelector(".sidebar").getBoundingClientRect().top; return top > 400 && top < 480; });
@@ -102,6 +127,9 @@ try {
   await mobile.getByRole("button", { name: "Collapse directory" }).click();
   await mobile.waitForFunction(() => Math.round(document.querySelector(".sidebar").getBoundingClientRect().top) === 763);
   assert.equal(await mobile.locator(".sidebar").evaluate((element) => Math.round(element.getBoundingClientRect().top)), 763);
+  await mobile.getByRole("button", { name: "Mode: TV" }).click();
+  await mobile.locator(".mode-menu").getByRole("button", { name: "Radio", exact: true }).click();
+  await mobile.waitForURL(`**${route("/radio/")}`);
   assert.ok(requests.includes("/tv/countries_metadata.json"));
   assert.ok(requests.includes("/tv/countries/us.json"));
   assert.ok(requests.includes("/radio/countries_metadata.json"));
