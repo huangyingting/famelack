@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FALLBACK_COUNTRIES, categoryKey, flag, getMode, getRoute, matchesChannel, matchesCountry, modeDirectory, normalizeChannel, normalizeCountries } from "../lib/catalog.ts";
+import { FALLBACK_COUNTRIES, catalogUrl, categoryKey, countryCode, flag, getMode, getRoute, matchesChannel, matchesCountry, modeDirectory, normalizeChannel, normalizeCountries, normalizeLanguages, sitePath, stripBasePath } from "../lib/catalog.ts";
 
 test("maps modes and routes to their public collections", () => {
   assert.equal(getMode(), "tv");
@@ -18,6 +18,8 @@ test("filters countries by their names and exact two-letter codes", () => {
   assert.equal(matchesCountry(unitedStates, "us"), true);
   assert.equal(matchesCountry(unitedStates, "zz"), false);
   assert.equal(flag("US"), "🇺🇸");
+  assert.equal(flag("UK"), "🇬🇧");
+  assert.equal(countryCode("uk"), "GB");
 });
 
 test("normalizes public channel entries without accepting invalid streams", () => {
@@ -29,10 +31,32 @@ test("normalizes public channel entries without accepting invalid streams", () =
 });
 
 test("only exposes countries with working directory entries", () => {
-  const countries = normalizeCountries({ US: { country: "United States", hasChannels: true, channelCount: 3, timeZone: "America/New_York" }, ZZ: { country: "Unavailable", hasChannels: false }, AA: { country: "Malformed" } });
-  assert.equal(countries.length, 1);
-  assert.equal(countries[0].code, "US");
-  assert.equal(countries[0].count, 3);
-  assert.deepEqual(countries[0].coordinates, [-98, 38]);
+  const countries = normalizeCountries({ US: { country: "United States", hasChannels: true, channelCount: 3, timeZone: "America/New_York" }, UK: { country: "United Kingdom", hasChannels: true }, ZZ: { country: "Unavailable", hasChannels: false }, AA: { country: "Malformed" } });
+  assert.equal(countries.length, 2);
+  const us = countries.find((country) => country.code === "US")!;
+  const uk = countries.find((country) => country.code === "UK")!;
+  assert.equal(us.count, 3);
+  assert.deepEqual(us.coordinates, [-98, 38]);
+  assert.deepEqual(uk.coordinates, [-2.5, 54]);
   assert.deepEqual(normalizeCountries(null), []);
+});
+
+test("reads public language names without retaining malformed data", () => {
+  assert.deepEqual(normalizeLanguages({ eng: { name: "English" }, fra: { name: "French" }, badcode: { name: "Bad" }, spa: { name: 1 } }), { eng: "English", fra: "French" });
+});
+
+test("builds direct public catalog URLs for static hosting", () => {
+  assert.equal(catalogUrl("tv"), "https://data.famelack.com/tv/countries_metadata.json");
+  assert.equal(catalogUrl("radio", "US"), "https://data.famelack.com/radio/countries/us.json");
+  assert.equal(catalogUrl("webcam", undefined, "city"), "https://data.famelack.com/webcams/categories/city.json");
+  assert.equal(catalogUrl("radio", undefined, "70s"), "https://data.famelack.com/radio/categories/70s.json");
+  assert.throws(() => catalogUrl("tv", "../"), /Invalid country/);
+});
+
+test("handles project Pages base paths without affecting root deployments", () => {
+  assert.equal(sitePath("/", "/famelack"), "/famelack/");
+  assert.equal(sitePath("/radio", "/famelack/"), "/famelack/radio/");
+  assert.equal(sitePath("/tv", "/"), "/tv/");
+  assert.equal(stripBasePath("/famelack/tv/countries/us/", "/famelack"), "/tv/countries/us/");
+  assert.equal(stripBasePath("/radio", "/famelack"), "/radio");
 });

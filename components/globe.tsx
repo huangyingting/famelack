@@ -6,6 +6,7 @@ import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import atlas from "world-atlas/countries-110m.json";
+import { countryCode } from "@/lib/catalog";
 import type { Country } from "@/lib/catalog";
 
 interface GlobeProps {
@@ -73,7 +74,7 @@ export default function Globe({ countries, selected, onSelect }: GlobeProps) {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
       context.clearRect(0, 0, width, height);
-      const radius = Math.min(width * 0.43, height * 0.30) * state.current.zoom;
+      const radius = Math.min(width * (width < 680 ? 0.50 : 0.43), height * 0.30) * state.current.zoom;
       projection.translate([width / 2, height / 2]).scale(radius).rotate(state.current.rotation);
       context.beginPath();
       context.arc(width / 2, height / 2, radius + 1, 0, Math.PI * 2);
@@ -92,8 +93,8 @@ export default function Globe({ countries, selected, onSelect }: GlobeProps) {
 
       for (const item of countryFeatures) {
         const code = getCode(item);
-        const known = code ? countriesRef.current.some((country) => country.code === code) : false;
-        const active = code === selectedRef.current || code === hovered;
+        const known = code ? countriesRef.current.some((country) => countryCode(country.code) === code) : false;
+        const active = code === (selectedRef.current ? countryCode(selectedRef.current) : undefined) || code === hovered;
         context.beginPath();
         path(item);
         context.fillStyle = active ? "#fff" : known ? colorFor(code) : "#101727";
@@ -170,7 +171,7 @@ export default function Globe({ countries, selected, onSelect }: GlobeProps) {
       } else {
         const country = pick([x, y]);
         if (hovered !== country?.code) {
-          hovered = country?.code;
+          hovered = country ? countryCode(country.code) : undefined;
           canvas.title = country?.name ?? "";
           canvas.style.cursor = country ? "pointer" : "grab";
           schedule();

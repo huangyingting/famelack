@@ -6,10 +6,11 @@
   "scripts": {
     "dev": "next dev --hostname 0.0.0.0",
     "build": "next build",
-    "start": "next start --hostname 0.0.0.0",
+    "start": "node scripts/preview.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:browser": "node scripts/browser-check.mjs"
   },
   "dependencies": {
     "@fontsource/roboto": "^5.3.1",
@@ -32,6 +33,7 @@
     "@types/topojson-specification": "^1.0.5",
     "eslint": "^9.0.0",
     "eslint-config-next": "16.5.3",
+    "playwright": "^1.66.0",
     "typescript": "^5.9.3"
   }
 }

@@ -136,7 +136,8 @@ export const FALLBACK_COUNTRIES: Country[] = countryRows
   .sort((a, b) => a.name.localeCompare(b.name));
 
 export function flag(code: string): string {
-  return code.toUpperCase().replace(/./g, (letter) => String.fromCodePoint(127397 + letter.charCodeAt(0)));
+  const normalized = code.toUpperCase() === "UK" ? "GB" : code.toUpperCase();
+  return normalized.replace(/./g, (letter) => String.fromCodePoint(127397 + letter.charCodeAt(0)));
 }
 
 export function getMode(segment?: string): Mode {
@@ -147,8 +148,30 @@ export function getRoute(mode: Mode): string {
   return mode === "webcam" ? "/webcams" : `/${mode}`;
 }
 
+export function countryCode(code: string): string {
+  return code.toUpperCase() === "UK" ? "GB" : code.toUpperCase();
+}
+
+export function sitePath(path: string, base = process.env.NEXT_PUBLIC_BASE_PATH ?? ""): string {
+  const prefix = base.trim().replace(/^\/+|\/+$/g, "");
+  const suffix = path.replace(/^\/+|\/+$/g, "");
+  return `/${prefix ? `${prefix}/` : ""}${suffix ? `${suffix}/` : ""}`;
+}
+
+export function stripBasePath(path: string, base = process.env.NEXT_PUBLIC_BASE_PATH ?? ""): string {
+  const prefix = base.trim().replace(/^\/+|\/+$/g, "");
+  return prefix && (path === `/${prefix}` || path.startsWith(`/${prefix}/`)) ? path.slice(prefix.length + 1) || "/" : path;
+}
+
 export function categoryKey(value: string): string {
   return value.toLowerCase().replaceAll(" ", "-").replaceAll("+", "");
+}
+
+export function catalogUrl(mode: Mode, country?: string, category?: string): string {
+  if (country && !/^[A-Za-z]{2}$/.test(country)) throw new Error("Invalid country");
+  if (category && !/^[a-z0-9-]+$/.test(category)) throw new Error("Invalid category");
+  const resource = country ? `countries/${country.toLowerCase()}.json` : category ? `categories/${category}.json` : "countries_metadata.json";
+  return `https://data.famelack.com/${modeDirectory(mode)}/${resource}`;
 }
 
 export function matchesCountry(country: Country, query: string): boolean {
@@ -181,11 +204,19 @@ export function normalizeCountries(data: unknown): Country[] {
     if (!entry || typeof entry !== "object") return [];
     const item = entry as Record<string, unknown>;
     if (item.hasChannels !== true || typeof item.country !== "string") return [];
-    const fallback = FALLBACK_COUNTRIES.find((country) => country.code === code);
+    const fallback = FALLBACK_COUNTRIES.find((country) => country.code === countryCode(code));
     return [{ code, name: item.country, capital: typeof item.capital === "string" ? item.capital : undefined,
       timeZone: typeof item.timeZone === "string" ? item.timeZone : undefined,
       count: typeof item.channelCount === "number" ? item.channelCount : undefined, coordinates: fallback?.coordinates }];
   }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function normalizeLanguages(data: unknown): Record<string, string> {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+  return Object.fromEntries(Object.entries(data).flatMap(([code, entry]) => {
+    if (!/^[a-z]{3}$/.test(code) || !entry || typeof entry !== "object" || !("name" in entry) || typeof entry.name !== "string") return [];
+    return [[code, entry.name]];
+  }));
 }
 
 export function modeDirectory(mode: Mode): string {

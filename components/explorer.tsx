@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Globe from "./globe";
 import Icon from "./icon";
 import Player from "./player";
-import { CATEGORIES, FALLBACK_COUNTRIES, LANGUAGES, MODES, categoryKey, flag, getLocalTime, getMode, getRoute, matchesChannel, matchesCountry, normalizeChannel, normalizeCountries } from "@/lib/catalog";
+import { CATEGORIES, FALLBACK_COUNTRIES, LANGUAGES, MODES, catalogUrl, categoryKey, countryCode, flag, getLocalTime, getMode, getRoute, matchesChannel, matchesCountry, modeDirectory, normalizeChannel, normalizeCountries, normalizeLanguages, sitePath, stripBasePath } from "@/lib/catalog";
 import type { Channel, Country, Mode } from "@/lib/catalog";
 
 type View = "countries" | "country" | "category" | "favorites";
@@ -30,12 +30,28 @@ function readFavorites(): Favorite[] {
 }
 
 async function loadCatalog(mode: Mode, country?: string, category?: string): Promise<unknown> {
-  const params = new URLSearchParams({ mode });
-  if (country) params.set("country", country);
-  if (category) params.set("category", category);
-  const response = await fetch(`/api/catalog?${params}`);
-  if (!response.ok) throw new Error(response.status === 404 ? "Nothing is available here right now." : "Couldn’t load the directory. Please try again.");
-  return response.json();
+  try {
+    const response = await fetch(catalogUrl(mode, country, category), { signal: AbortSignal.timeout(8500) });
+    if (!response.ok) throw new Error(response.status === 404 ? "Nothing is available here right now." : "Couldn’t load the directory. Please try again.");
+    return response.json();
+  } catch (cause) {
+    if (cause instanceof TypeError || (cause instanceof DOMException && cause.name === "TimeoutError")) throw new Error("Couldn’t reach the live directory. Please try again.");
+    throw cause;
+  }
+}
+
+function replaceLocation(path: string, values: Record<string, string | null>) {
+  const url = new URL(window.location.href);
+  url.pathname = path;
+  for (const [key, value] of Object.entries(values)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+}
+
+function countryName(code: string, countries: Country[]): string | undefined {
+  return countries.find((item) => countryCode(item.code) === countryCode(code))?.name;
 }
 
 function randomIndex(length: number): number {
@@ -47,7 +63,7 @@ function randomIndex(length: number): number {
 export default function Explorer() {
   const pathname = usePathname();
   const router = useRouter();
-  const mode = getMode(pathname.split("/").filter(Boolean)[0]);
+  const mode = getMode(stripBasePath(pathname).split("/").filter(Boolean)[0]);
   const modeInfo = MODES.find((item) => item.id === mode)!;
   const [drawer, setDrawer] = useState(false);
   const [modeMenu, setModeMenu] = useState(false);
@@ -60,6 +76,7 @@ export default function Explorer() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [language, setLanguage] = useState("");
+  const [languages, setLanguages] = useState(LANGUAGES);
   const [languageOpen, setLanguageOpen] = useState(false);
   const [languageQuery, setLanguageQuery] = useState("");
   const [scope, setScope] = useState("list");
@@ -88,20 +105,28 @@ export default function Explorer() {
   }, []);
 
   useEffect(() => {
-    const parts = pathname.split("/").filter(Boolean);
+    const parts = stripBasePath(pathname).split("/").filter(Boolean);
     const first = parts[0];
-    deepChannel.current = new URLSearchParams(window.location.search).get("channel");
+    const params = new URLSearchParams(window.location.search);
+    deepChannel.current = params.get("channel");
     queueMicrotask(() => {
       if (first === "about" || first === "faq" || first === "privacy" || first === "feedback") {
         setSection(first === "privacy" ? "privacy" : first);
       } else {
         setSection(null);
       }
-      if (parts[1] === "country" || parts[1] === "countries") {
-        const match = FALLBACK_COUNTRIES.find((item) => item.code.toLowerCase() === parts[2]?.toLowerCase());
-        if (match) { setCountry(match); setView("country"); setExpanded(true); }
-      } else if (parts[1] === "category" || parts[1] === "categories") {
-        if (parts[2]) { setCategory(parts[2]); setView("category"); setExpanded(true); }
+      const countryParam = params.get("country") ?? ((parts[1] === "country" || parts[1] === "countries") ? parts[2] : parts[1] && /^[a-z]{2}$/i.test(parts[1]) ? parts[1] : undefined);
+      const categoryParam = params.get("category") ?? ((parts[1] === "category" || parts[1] === "categories") ? parts[2] : parts[1] && parts[1] !== "favorites" && !/^[a-z]{2}$/i.test(parts[1]) ? parts[1] : undefined);
+      if (parts[1] === "favorites") {
+        setView("favorites"); setCountry(null); setCategory(""); setExpanded(true);
+      } else if (countryParam && /^[a-z]{2}$/i.test(countryParam)) {
+        const fallback = FALLBACK_COUNTRIES.find((item) => item.code === countryCode(countryParam));
+        const match = { ...(fallback ?? { code: countryParam.toUpperCase(), name: countryParam.toUpperCase() }), code: countryParam.toUpperCase() };
+        setCountry(match); setView("country"); setExpanded(true);
+      } else if (categoryParam) {
+        setCategory(categoryParam); setView("category"); setExpanded(true);
+      } else {
+        setView("countries"); setCountry(null); setCategory("");
       }
     });
   }, [pathname]);
@@ -111,10 +136,22 @@ export default function Explorer() {
     loadCatalog(mode).then((data) => {
       if (!active) return;
       const next = normalizeCountries(data);
-      if (next.length) setCountries(next);
+      if (next.length) {
+        setCountries(next);
+        setCountry((current) => current ? next.find((item) => countryCode(item.code) === countryCode(current.code)) ?? current : current);
+      }
     }).catch(() => { if (active) setError("Couldn’t load the full directory. Showing available countries."); });
     return () => { active = false; };
   }, [mode, refresh]);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`https://data.famelack.com/${modeDirectory(mode)}/languages_metadata.json`, { signal: AbortSignal.timeout(8500) })
+      .then((response) => { if (!response.ok) throw new Error(`Language directory: ${response.status}`); return response.json(); })
+      .then((data) => { if (active) { const next = normalizeLanguages(data); if (Object.keys(next).length) setLanguages(next); } })
+      .catch(() => { if (active) setLanguages(LANGUAGES); });
+    return () => { active = false; };
+  }, [mode]);
 
   useEffect(() => {
     if (view !== "country" && view !== "category") return;
@@ -174,19 +211,16 @@ export default function Explorer() {
   };
   const selectCountry = (value: Country) => {
     setCountry(value); setView("country"); setCategory(""); setError(""); setQuery(""); setExpanded(true); setDrawer(false);
+    setSearchOpen(false); setScope("list"); setScopeOpen(false);
+    replaceLocation(sitePath(`${getRoute(mode)}/${value.code.toLowerCase()}`), { country: null, category: null, channel: null });
   };
-  useEffect(() => {
-    if (view !== "country" || !country) return;
-    const current = pathname.split("/").filter(Boolean);
-    if (current[0] && !["tv","radio","webcams","webcam"].includes(current[0])) return;
-    window.history.replaceState(null, "", `${getRoute(mode)}/countries/${country.code.toLowerCase()}${window.location.search}`);
-  }, [country, view, mode, pathname]);
   const selectCategory = (value: string) => {
     setCategory(categoryKey(value)); setView("category"); setCountry(null); setDrawer(false); setQuery(""); setExpanded(true);
-    window.history.replaceState(null, "", `${getRoute(mode)}/categories/${categoryKey(value)}`);
+    const key = value === CATEGORIES[mode][0] ? "all" : categoryKey(value);
+    replaceLocation(sitePath(`${getRoute(mode)}/${key}`), { category: null, country: null, channel: null });
   };
-  const showFavorites = () => { setView("favorites"); setCountry(null); setCategory(""); setDrawer(false); setExpanded(true); setQuery(""); };
-  const goBack = () => { setView("countries"); setCountry(null); setCategory(""); setSelected(null); setError(""); closeSearch(); window.history.replaceState(null, "", getRoute(mode)); };
+  const showFavorites = () => { setView("favorites"); setCountry(null); setCategory(""); setDrawer(false); setExpanded(true); setQuery(""); replaceLocation(sitePath(`${getRoute(mode)}/favorites`), { country: null, category: null, channel: null }); };
+  const goBack = () => { setView("countries"); setCountry(null); setCategory(""); setSelected(null); setError(""); closeSearch(); replaceLocation(sitePath(getRoute(mode)), { country: null, category: null, channel: null }); };
   const openSection = (value: Section) => { setSection(value); setDrawer(false); };
   const saveFavorite = (channel: Channel) => {
     const exists = favorites.some((item) => item.mode === mode && item.channel.id === channel.id);
@@ -211,6 +245,7 @@ export default function Explorer() {
   const share = async (channel: Channel) => {
     const url = new URL(window.location.href);
     url.searchParams.set("channel", channel.id);
+    if (channel.country && (view === "countries" || view === "favorites")) url.searchParams.set("country", channel.country.toLowerCase());
     try { await navigator.clipboard.writeText(url.toString()); setToast("Link copied to clipboard"); }
     catch { setToast("Couldn’t copy the link."); }
   };
@@ -218,6 +253,7 @@ export default function Explorer() {
     setSelected(channel); setExpanded(true);
     const url = new URL(window.location.href);
     url.searchParams.set("channel", channel.id);
+    if (channel.country && (view === "countries" || view === "favorites")) url.searchParams.set("country", channel.country.toLowerCase());
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
   };
   const closePlayer = () => {
@@ -227,11 +263,12 @@ export default function Explorer() {
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
   };
   const random = () => {
-    if (!channels.length && !countries.length) return;
-    if (channels.length) chooseChannel(channels[randomIndex(channels.length)]);
+    const options = view === "country" || view === "category" ? channels : [];
+    if (!options.length && !countries.length) return;
+    if (options.length) chooseChannel(options[randomIndex(options.length)]);
     else {
-      const options = countries.filter((item) => ["US", "GB", "CA", "AU", "FR", "DE", "JP", "BR", "IN"].includes(item.code));
-      const pool = options.length ? options : countries;
+      const preferred = countries.filter((item) => ["US", "GB", "UK", "CA", "AU", "FR", "DE", "JP", "BR", "IN"].includes(item.code));
+      const pool = preferred.length ? preferred : countries;
       const target = pool[randomIndex(pool.length)];
       selectCountry(target);
       setToast(`Finding a random ${modeInfo.singular.toLowerCase()}…`);
@@ -249,13 +286,13 @@ export default function Explorer() {
   const listChannels = view === "favorites" ? favoriteChannels : scope === "all" && searchOpen ? allChannels : channels;
   const shownChannels = listChannels.filter((item) => matchesChannel(item, query, language));
   const inCountries = view === "countries" && !(scope === "all" && searchOpen);
-  const title = view === "country" ? country?.name ?? "" : view === "category" ? CATEGORIES[mode].find((item) => categoryKey(item) === category) ?? category : view === "favorites" ? "Favorites" : "Select a Country";
+  const title = view === "country" ? country?.name ?? "" : view === "category" ? category === "all" ? CATEGORIES[mode][0] : CATEGORIES[mode].find((item) => categoryKey(item) === category) ?? category : view === "favorites" ? "Favorites" : "Select a Country";
   const time = country?.timeZone ? getLocalTime(country.timeZone) : clock;
-  const count = inCountries ? `${shownCountries.length} countries` : `${shownChannels.length} ${modeInfo.plural.toLowerCase()}`;
+  const count = inCountries ? `${query ? `${shownCountries.length} of ` : ""}${countries.length} countries` : `${query ? `${shownChannels.length} of ` : ""}${listChannels.length} ${modeInfo.plural.toLowerCase()}`;
   const categoryList = CATEGORIES[mode];
 
   return (
-    <div className={`explorer ${drawer ? "drawer-open" : ""} ${searchOpen ? "search-open" : ""} ${expanded ? "sheet-expanded" : ""}`}>
+    <div className={`explorer ${drawer ? "drawer-open" : ""} ${searchOpen ? "search-open" : ""} ${expanded ? "sheet-expanded" : ""} ${selected ? "has-player" : ""}`}>
       <header className="global-header">
         <div className="brand-group">
           <button className="burger-button icon-button" onClick={() => setDrawer(!drawer)} aria-label="Menu" aria-expanded={drawer}><Icon name="menu" size={28} /></button>
@@ -271,11 +308,11 @@ export default function Explorer() {
           <button className="header-button random-button" title={`Random ${modeInfo.singular}`} aria-label={`Random ${modeInfo.singular}`} onClick={random}><Icon name="shuffle" size={25} /></button>
           <button className="header-button search-button" title="Search" aria-label="Search" onClick={() => { setSearchOpen(!searchOpen); setExpanded(true); }}><Icon name="search" size={25} /></button>
         </div>
-        {searchOpen && <div className="search-wrapper"><button className="icon-button" aria-label="Go back from search" onClick={closeSearch}><Icon name="chevronLeft" size={25} /></button><input ref={inputRef} value={query} onChange={(event) => setQuery(event.target.value)} aria-label={inCountries ? "Search countries" : `Search ${modeInfo.plural.toLowerCase()}`} placeholder={inCountries ? "Search Countries" : `Search ${modeInfo.plural}`} /><button className="icon-button clear-search" onClick={() => query ? setQuery("") : closeSearch()} aria-label={query ? "Clear search" : "Close search"}><Icon name="close" size={20} /></button></div>}
+        {searchOpen && <div className="search-wrapper"><button className="icon-button" aria-label="Go back from search" onClick={closeSearch}><Icon name="chevronLeft" size={25} /></button><input ref={inputRef} value={query} onChange={(event) => setQuery(event.target.value)} aria-label={inCountries ? "Search countries" : `Search ${modeInfo.plural.toLowerCase()}`} placeholder={inCountries ? "Search countries" : `Search ${modeInfo.plural.toLowerCase()}`} /><button className="icon-button clear-search" onClick={() => query ? setQuery("") : closeSearch()} aria-label={query ? "Clear search" : "Close search"}><Icon name="close" size={20} /></button></div>}
       </header>
 
       <main className="main">
-        <div className="main-content"><div className="globe-area"><div className="stars" aria-hidden="true" /><Globe countries={countries} selected={country?.code} onSelect={selectCountry} /></div></div>
+        <div className="main-content"><div className="globe-area"><div className="stars" aria-hidden="true" /><Globe countries={countries} selected={country?.code} onSelect={selectCountry} /></div>{selected && <Player key={`${mode}-${selected.id}`} channel={selected} mode={mode} countryName={countryName(selected.country, countries)} favorite={isFavorite(selected)} onFavorite={() => saveFavorite(selected)} onShare={() => void share(selected)} onClose={closePlayer} />}</div>
         <aside className="sidebar" aria-label="Directory">
           <div className="sidebar-header">
             <button className="mobile-handle" aria-label={expanded ? "Collapse directory" : "Expand directory"} onClick={() => setExpanded(!expanded)}><span /></button>
@@ -287,19 +324,17 @@ export default function Explorer() {
           </div>
 
           {searchOpen && <div className="search-panel"><div className="search-options">
-            <div className="scope-control"><span>Search in</span><button onClick={() => setScopeOpen(!scopeOpen)} aria-expanded={scopeOpen}>{scope === "all" ? `All ${modeInfo.plural}` : view === "country" || view === "category" ? modeInfo.plural : "Countries"}<Icon name="chevronDown" size={16} /></button>
+            <div className="scope-control"><span>Search in</span><button onClick={() => setScopeOpen(!scopeOpen)} aria-expanded={scopeOpen}>{scope === "all" ? `All ${modeInfo.plural}` : view === "favorites" ? "Favorites" : view === "country" || view === "category" ? modeInfo.plural : "Countries"}<Icon name="chevronDown" size={16} /></button>
               {scopeOpen && <div className="scope-menu"><button onClick={() => { setScope("list"); setScopeOpen(false); }}>Current list</button><button onClick={() => { setScope("all"); setScopeOpen(false); }}>All {modeInfo.plural}</button></div>}
             </div>
-            <button className="language-button" onClick={() => setLanguageOpen(true)}><Icon name="globe" size={18} />{language ? LANGUAGES[language] ?? language : "Language"}</button>
+            <button className="language-button" onClick={() => setLanguageOpen(true)}><Icon name="globe" size={18} />{language ? languages[language] ?? language : "Language"}</button>
           </div><div className="search-count">{count}</div></div>}
-
-          {selected && <Player key={`${mode}-${selected.id}`} channel={selected} mode={mode} favorite={isFavorite(selected)} onFavorite={() => saveFavorite(selected)} onShare={() => void share(selected)} onClose={closePlayer} />}
 
           <div className="sidebar-scroll">
             {(loading || allLoading) && <div className="list-status"><span className="spinner" /><span>Loading {modeInfo.plural.toLowerCase()}…</span></div>}
             {!loading && !allLoading && error && <div className="list-status error"><span>{error}</span><button onClick={() => setRefresh((value) => value + 1)}>Try again</button></div>}
-            {inCountries && shownCountries.map((item) => <button key={item.code} className={`directory-row country-row ${country?.code === item.code ? "active" : ""}`} onClick={() => selectCountry(item)}><span className="flag">{flag(item.code)}</span><span>{item.name}</span></button>)}
-            {!inCountries && shownChannels.map((channel) => <div className={`directory-row channel-row ${selected?.id === channel.id ? "playing" : ""}`} key={channel.id}><button className="channel-select" onClick={() => chooseChannel(channel)}><span className="channel-icon"><Icon name={selected?.id === channel.id ? "play" : mode === "radio" ? "radio" : mode === "webcam" ? "webcam" : "tv"} size={19} /></span><span>{channel.name}</span></button>{channel.geoBlocked && <Icon name="lock" size={16} className="lock-icon" />}{view === "favorites" && editing && <><button className="row-move move-up" title="Move up" onClick={() => moveFavorite(channel, -1)}><Icon name="chevronLeft" size={18} /></button><button className="row-move move-down" title="Move down" onClick={() => moveFavorite(channel, 1)}><Icon name="chevronLeft" size={18} /></button></>}<button className={`row-star ${isFavorite(channel) ? "is-favorite" : ""}`} title={isFavorite(channel) ? "Remove from Favorites" : "Add to Favorites"} onClick={() => saveFavorite(channel)}><Icon name="star" size={19} fill={isFavorite(channel)} /></button></div>)}
+            {inCountries && shownCountries.map((item) => <button key={item.code} className={`directory-row country-row ${country?.code === item.code ? "active" : ""}`} onClick={() => selectCountry(item)} aria-label={item.name}><span className="flag">{flag(item.code)}</span><span>{item.name}</span></button>)}
+            {!inCountries && shownChannels.map((channel) => <div className={`directory-row channel-row ${selected?.id === channel.id ? "playing" : ""}`} key={channel.id}><button className="channel-select" onClick={() => chooseChannel(channel)}><span className="channel-icon">{channel.country ? <span className="flag">{flag(channel.country)}</span> : <Icon name={mode === "radio" ? "radio" : mode === "webcam" ? "webcam" : "tv"} size={19} />}</span><span>{channel.name}</span>{channel.languages[0] && <span className="channel-language">{channel.languages[0].toUpperCase()}</span>}</button>{channel.geoBlocked && <Icon name="lock" size={16} className="lock-icon" />}{view === "favorites" && editing && <><button className="row-move move-up" title="Move up" onClick={() => moveFavorite(channel, -1)}><Icon name="chevronLeft" size={18} /></button><button className="row-move move-down" title="Move down" onClick={() => moveFavorite(channel, 1)}><Icon name="chevronLeft" size={18} /></button></>}<button className={`row-star ${isFavorite(channel) ? "is-favorite" : ""}`} title={isFavorite(channel) ? "Remove from Favorites" : "Add to Favorites"} aria-label={isFavorite(channel) ? "Remove from Favorites" : "Add to Favorites"} onClick={() => saveFavorite(channel)}><Icon name="star" size={19} fill={isFavorite(channel)} /></button></div>)}
             {!loading && !allLoading && !error && ((inCountries && !shownCountries.length) || (!inCountries && !shownChannels.length)) && <div className="list-status empty"><Icon name={view === "favorites" ? "star" : "search"} size={28} /><strong>{view === "favorites" ? "No favorites yet" : "No results found"}</strong><span>{view === "favorites" ? "Save channels or stations to find them here." : "Try a different search or choose another country."}</span>{view === "favorites" && <button onClick={goBack}>Explore the world</button>}</div>}
           </div>
         </aside>
@@ -314,7 +349,7 @@ export default function Explorer() {
 
       {section && <div className="section-overlay"><div className="section-content"><button className="section-close" onClick={() => setSection(null)} aria-label="Close section"><Icon name="close" size={29} /></button><div><h1>{sectionContent[section].title}</h1><p>{sectionContent[section].description}</p>{sectionContent[section].items?.map(([title, description]) => <article key={title}><h2>{title}</h2><p>{description}</p></article>)}</div></div></div>}
 
-      {languageOpen && <div className="dialog-backdrop" onClick={() => setLanguageOpen(false)}><div className="language-dialog" onClick={(event) => event.stopPropagation()}><header><strong>Languages</strong><button onClick={() => setLanguageOpen(false)} aria-label="Close languages"><Icon name="close" size={22} /></button></header><input placeholder="Find a language" aria-label="Find a language" value={languageQuery} onChange={(event) => setLanguageQuery(event.target.value)} /><div>{Object.entries(LANGUAGES).filter(([, name]) => name.toLowerCase().includes(languageQuery.toLowerCase())).sort((a,b) => a[1].localeCompare(b[1])).map(([code,name]) => <button key={code} className={language === code ? "active" : ""} onClick={() => setLanguage(code)}>{name}{language === code && <span>✓</span>}</button>)}</div><footer><button onClick={() => { setLanguage(""); setLanguageQuery(""); }}>Clear selection</button><button onClick={() => setLanguageOpen(false)}>Done</button></footer></div></div>}
+      {languageOpen && <div className="dialog-backdrop" onClick={() => setLanguageOpen(false)}><div className="language-dialog" onClick={(event) => event.stopPropagation()}><header><strong>Languages</strong><button onClick={() => setLanguageOpen(false)} aria-label="Close languages"><Icon name="close" size={22} /></button></header><input placeholder="Find a language" aria-label="Find a language" value={languageQuery} onChange={(event) => setLanguageQuery(event.target.value)} /><div>{Object.entries(languages).filter(([, name]) => name.toLowerCase().includes(languageQuery.toLowerCase())).sort((a,b) => a[1].localeCompare(b[1])).map(([code,name]) => <button key={code} className={language === code ? "active" : ""} onClick={() => setLanguage(code)}>{name}{language === code && <span>✓</span>}</button>)}</div><footer><button onClick={() => { setLanguage(""); setLanguageQuery(""); }}>Clear selection</button><button onClick={() => setLanguageOpen(false)}>Done</button></footer></div></div>}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
