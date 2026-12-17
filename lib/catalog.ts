@@ -174,6 +174,26 @@ export function catalogUrl(mode: Mode, country?: string, category?: string): str
   return `https://data.famelack.com/${modeDirectory(mode)}/${resource}`;
 }
 
+export function catalogSnapshotUrl(mode: Mode, resource: "index" | "channels"): string {
+  return `${sitePath(`/catalog/${modeDirectory(mode)}`)}${resource}.json`;
+}
+
+export interface CatalogIndex {
+  countries: unknown;
+  languages: unknown;
+  categories: Record<string, string[]>;
+}
+
+export function catalogChannels(channels: unknown, index: CatalogIndex, country?: string, category?: string): unknown[] {
+  if (!Array.isArray(channels)) throw new Error("This directory could not be read.");
+  if (country) return channels.filter((item) => item && typeof item === "object" && typeof item.country === "string" && item.country.toLowerCase() === country.toLowerCase());
+  if (!category || ["all", "all-channels", "all-stations", "all-webcams"].includes(category)) return channels;
+  const ids = index.categories[category];
+  if (!Array.isArray(ids)) throw new Error("This category is not available.");
+  const selected = new Set(ids);
+  return channels.filter((item) => item && typeof item === "object" && typeof item.nanoid === "string" && selected.has(item.nanoid));
+}
+
 export function matchesCountry(country: Country, query: string): boolean {
   const text = query.trim().toLowerCase();
   return !text || country.name.toLowerCase().includes(text) || country.code.toLowerCase() === text;

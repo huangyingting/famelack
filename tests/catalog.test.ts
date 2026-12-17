@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FALLBACK_COUNTRIES, catalogUrl, categoryKey, countryCode, flag, getMode, getRoute, matchesChannel, matchesCountry, modeDirectory, normalizeChannel, normalizeCountries, normalizeLanguages, sitePath, stripBasePath } from "../lib/catalog.ts";
+import { FALLBACK_COUNTRIES, catalogChannels, catalogSnapshotUrl, catalogUrl, categoryKey, countryCode, flag, getMode, getRoute, matchesChannel, matchesCountry, modeDirectory, normalizeChannel, normalizeCountries, normalizeLanguages, sitePath, stripBasePath } from "../lib/catalog.ts";
 
 test("maps modes and routes to their public collections", () => {
   assert.equal(getMode(), "tv");
@@ -59,4 +59,15 @@ test("handles project Pages base paths without affecting root deployments", () =
   assert.equal(sitePath("/tv", "/"), "/tv/");
   assert.equal(stripBasePath("/famelack/tv/countries/us/", "/famelack"), "/tv/countries/us/");
   assert.equal(stripBasePath("/radio", "/famelack"), "/radio");
+});
+
+test("builds same-origin snapshot paths and filters country and category memberships", () => {
+  assert.equal(catalogSnapshotUrl("tv", "index"), "/catalog/tv/index.json");
+  assert.equal(catalogSnapshotUrl("webcam", "channels"), "/catalog/webcams/channels.json");
+  const index = { countries: {}, languages: {}, categories: { news: ["2"] } };
+  const entries = [{ nanoid: "1", country: "us" }, { nanoid: "2", country: "uk" }];
+  assert.deepEqual(catalogChannels(entries, index, "US"), [entries[0]]);
+  assert.deepEqual(catalogChannels(entries, index, undefined, "news"), [entries[1]]);
+  assert.deepEqual(catalogChannels(entries, index, undefined, "all-stations"), entries);
+  assert.throws(() => catalogChannels(entries, index, undefined, "missing"), /not available/);
 });

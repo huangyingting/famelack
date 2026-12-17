@@ -5,7 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import Globe from "./globe";
 import Icon from "./icon";
 import Player from "./player";
-import { CATEGORIES, FALLBACK_COUNTRIES, LANGUAGES, MODES, catalogUrl, categoryKey, countryCode, flag, getLocalTime, getMode, getRoute, matchesChannel, matchesCountry, modeDirectory, normalizeChannel, normalizeCountries, normalizeLanguages, sitePath, stripBasePath } from "@/lib/catalog";
+import { directoryCatalog, directoryLanguages } from "@/lib/directory";
+import { CATEGORIES, FALLBACK_COUNTRIES, LANGUAGES, MODES, categoryKey, countryCode, flag, getLocalTime, getMode, getRoute, matchesChannel, matchesCountry, normalizeChannel, normalizeCountries, normalizeLanguages, sitePath, stripBasePath } from "@/lib/catalog";
 import type { Channel, Country, Mode } from "@/lib/catalog";
 
 type View = "countries" | "country" | "category" | "favorites";
@@ -31,9 +32,7 @@ function readFavorites(): Favorite[] {
 
 async function loadCatalog(mode: Mode, country?: string, category?: string): Promise<unknown> {
   try {
-    const response = await fetch(catalogUrl(mode, country, category), { signal: AbortSignal.timeout(8500) });
-    if (!response.ok) throw new Error(response.status === 404 ? "Nothing is available here right now." : "Couldn’t load the directory. Please try again.");
-    return response.json();
+    return await directoryCatalog(mode, country, category);
   } catch (cause) {
     if (cause instanceof TypeError || (cause instanceof DOMException && cause.name === "TimeoutError")) throw new Error("Couldn’t reach the live directory. Please try again.");
     throw cause;
@@ -146,8 +145,7 @@ export default function Explorer() {
 
   useEffect(() => {
     let active = true;
-    fetch(`https://data.famelack.com/${modeDirectory(mode)}/languages_metadata.json`, { signal: AbortSignal.timeout(8500) })
-      .then((response) => { if (!response.ok) throw new Error(`Language directory: ${response.status}`); return response.json(); })
+    directoryLanguages(mode)
       .then((data) => { if (active) { const next = normalizeLanguages(data); if (Object.keys(next).length) setLanguages(next); } })
       .catch(() => { if (active) setLanguages(LANGUAGES); });
     return () => { active = false; };

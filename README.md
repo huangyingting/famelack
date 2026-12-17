@@ -5,6 +5,7 @@ A responsive, fully static Next.js recreation of the Famelack live-media explore
 ## Development
 
 Requires Node.js 20.9 or newer.
+Refreshing the catalog and running the unit tests use Node.js 22 or newer for TypeScript stripping.
 
 ```bash
 npm install
@@ -35,12 +36,10 @@ npm run test:browser
 
 The `main` branch deploys through `.github/workflows/pages.yml`. In repository Settings → Pages, choose **GitHub Actions** as the source. The workflow configures the project base path automatically and publishes `out/`. For a local build matching a project Pages site, run `NEXT_PUBLIC_BASE_PATH=/famelack npm run build` and then `NEXT_PUBLIC_BASE_PATH=/famelack npm start`. Rebuild whenever the base path changes.
 
-## Where the streams come from
+## Static catalog and where the streams come from
 
-The browser fetches public directory JSON directly from `https://data.famelack.com/` (the source allows cross-origin requests). For example:
+The site ships a static JSON snapshot in `public/catalog/` for TV, radio, and webcams. The browser reads its own same-origin `index.json` (countries, languages, and category membership) and `channels.json` (channel names and provider URLs); it does not depend on `data.famelack.com` being reachable for browsing. The site still links directly to the external providers for actual playback.
 
-- `tv/countries_metadata.json`, `radio/countries_metadata.json`, `webcams/countries_metadata.json` list countries and counts.
-- `tv/countries/us.json`, `radio/countries/us.json`, and `webcams/countries/us.json` list entries for the United States.
-- `tv/categories/news.json` lists TV news channels.
+To refresh the committed snapshot, run `npm run catalog:update`, review the generated files, and deploy. The command downloads factual directory entries from the original public catalog at `https://data.famelack.com/`: `{tv,radio,webcams}/countries_metadata.json`, `{tv,radio,webcams}/categories/all.json`, and the individual category lists. TV and radio also provide `languages_metadata.json`. The normal build does not fetch external data and can run offline once dependencies are installed. The live public service is only a fallback if a bundled file is unavailable.
 
-Each entry can contain `sources.streams` (direct HTTP/HLS URLs) and `sources.youtube` (YouTube embed URLs). The app passes these links to its HLS/native media player or YouTube iframe; it does not host, restream, or independently validate those feeds. The original Famelack site describes its TV directory as based primarily on the public IPTV-org community; radio and webcam listings are curated by Famelack. Availability and regional restrictions depend on the original providers. The app includes its own country fallback when the public directory cannot be reached. Globe geography comes from Natural Earth through `world-atlas`; the interface and its interactions are implemented independently.
+Each entry can contain `sources.streams` (direct HTTP/HLS URLs) and `sources.youtube` (YouTube embed URLs). The app passes these links to its HLS/native media player or YouTube iframe; it does not host, restream, or independently validate those feeds. The original Famelack site describes its TV directory as based primarily on the public IPTV-org community; radio and webcam listings are curated by Famelack. Availability and regional restrictions depend on the original providers. Globe geography comes from Natural Earth through `world-atlas`; the interface and its interactions are implemented independently.

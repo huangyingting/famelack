@@ -24,6 +24,11 @@ const channels = [
   { nanoid: "fixture-two", name: "Second TV", country: "us", languages: ["spa"], sources: { streams: [] }, isGeoBlocked: false },
 ];
 const languages = { eng: { name: "English" }, spa: { name: "Spanish" } };
+const snapshot = { countries, languages, categories: { news: ["fixture-one"] } };
+const staticCatalog = async (requestRoute) => {
+  const pathname = new URL(requestRoute.request().url()).pathname;
+  await requestRoute.fulfill({ json: pathname.endsWith("/index.json") ? snapshot : channels, headers: { "content-type": "application/json" } });
+};
 
 try {
   for (let attempt = 0; attempt < 40; attempt++) {
@@ -41,9 +46,9 @@ try {
   await page.route("https://data.famelack.com/**", async (requestRoute) => {
     const url = new URL(requestRoute.request().url());
     requests.push(url.pathname);
-    const data = url.pathname.endsWith("countries_metadata.json") ? countries : url.pathname.endsWith("languages_metadata.json") ? languages : url.pathname.endsWith("/us.json") || url.pathname.endsWith("/all.json") ? channels : url.pathname.endsWith("/uk.json") ? [channels[0]] : [];
-    await requestRoute.fulfill({ json: data, headers: { "access-control-allow-origin": "*" } });
+    await requestRoute.abort();
   });
+  await page.route(/\/catalog\//, staticCatalog);
 
   await page.goto(`${origin}${route()}`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "United States", exact: true }).waitFor();
@@ -113,7 +118,8 @@ try {
   assert.ok(page.url().includes("channel=fixture-one"));
 
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await mobile.route("https://data.famelack.com/**", (requestRoute) => requestRoute.fulfill({ json: requestRoute.request().url().endsWith("countries_metadata.json") ? countries : languages, headers: { "access-control-allow-origin": "*" } }));
+  await mobile.route("https://data.famelack.com/**", (requestRoute) => requestRoute.abort());
+  await mobile.route(/\/catalog\//, staticCatalog);
   await mobile.goto(`${origin}${route()}`, { waitUntil: "networkidle" });
   await mobile.evaluate(() => document.fonts.ready);
   await screenshot(mobile, "mobile");
@@ -130,12 +136,17 @@ try {
   await mobile.getByRole("button", { name: "Mode: TV" }).click();
   await mobile.locator(".mode-menu").getByRole("button", { name: "Radio", exact: true }).click();
   await mobile.waitForURL(`**${route("/radio/")}`);
-  assert.ok(requests.includes("/tv/countries_metadata.json"));
-  assert.ok(requests.includes("/tv/countries/us.json"));
-  assert.ok(requests.includes("/radio/countries_metadata.json"));
-  assert.ok(requests.includes("/webcams/countries_metadata.json"));
+  assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
-  console.log("Browser checks passed: desktop, search, favorites, modes, player, deep links, mobile and direct catalog requests.");
+
+  const offline = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const external = [];
+  await offline.route("https://data.famelack.com/**", (requestRoute) => { external.push(requestRoute.request().url()); return requestRoute.abort(); });
+  await offline.goto(`${origin}${route("/tv/us/")}`, { waitUntil: "networkidle" });
+  await offline.getByRole("button", { name: /3ABN English/ }).waitFor();
+  assert.equal(await offline.getByRole("button", { name: /3ABN English/ }).isVisible(), true);
+  assert.deepEqual(external, []);
+  console.log("Browser checks passed: desktop, search, favorites, modes, player, deep links, mobile and offline bundled catalog.");
 } finally {
   await browser?.close();
   server.kill();
